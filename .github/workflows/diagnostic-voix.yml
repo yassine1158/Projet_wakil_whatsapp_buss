@@ -1,0 +1,42 @@
+name: Diagnostic de la voix (une seule fois, lecture seule)
+
+on:
+  push:
+    branches: [webhook-calls]
+
+permissions:
+  contents: read
+
+jobs:
+  voix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: ElevenLabs et MeloTTS, sans afficher aucun secret
+        env:
+          KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +e
+          k=$(printf %s "$KEY" | tr -d '[:space:]')
+          if [ -z "$k" ]; then echo "Clé ElevenLabs : ABSENTE"; else case "$k" in sk_*) echo "Clé ElevenLabs : présente, format sk_… (${#k} caractères)";; *) echo "Clé ElevenLabs : présente, format inattendu (${#k} caractères)";; esac; fi
+
+          echo "== Abonnement ElevenLabs"
+          curl -sS -o sub.json -w "HTTP %{http_code}\n" https://api.elevenlabs.io/v1/user/subscription -H "xi-api-key: $k"
+          jq -c '{tier, status, character_count, character_limit, detail}' sub.json 2>/dev/null || head -c 300 sub.json; echo
+
+          tts() {
+            code=$(curl -sS -o out.bin -w "%{http_code}" -X POST "https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_64" \
+              -H "xi-api-key: $k" -H "content-type: application/json" -H "accept: audio/mpeg" -d "$1")
+            if [ "$code" = 200 ]; then echo "HTTP 200 : MP3 de $(stat -c %s out.bin) octets"; else echo "HTTP $code : $(head -c 400 out.bin)"; fi
+          }
+          echo "== A. Comme Wakil aujourd'hui (flash v2.5, fr, normalisation forcée)"
+          tts '{"text":"Bonjour.","model_id":"eleven_flash_v2_5","language_code":"fr","apply_text_normalization":"on"}'
+          echo "== B. Pareil, sans forcer la normalisation"
+          tts '{"text":"Bonjour.","model_id":"eleven_flash_v2_5","language_code":"fr"}'
+
+          echo "== MeloTTS (voix gratuite de Cloudflare, en secours)"
+          curl -sS -o melo.json -w "HTTP %{http_code}\n" -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/ai/run/@cf/myshell-ai/melotts" \
+            -H "authorization: Bearer $CF_TOKEN" -H "content-type: application/json" -d '{"prompt":"Bonjour.","lang":"fr"}'
+          jq -c '{success, errors, audio: ((.result.audio // "") | length)}' melo.json 2>/dev/null || head -c 300 melo.json; echo
