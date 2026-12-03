@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseCallWebhook, parsePermissionReplies, WhatsAppCalls } from "../src/call/whatsapp-calls";
 import { parseWebhook, WhatsAppError } from "../src/whatsapp";
 
@@ -115,6 +115,21 @@ describe("ordres d'appel envoyés à Meta", () => {
       interactive: { type: "call_permission_request", action: { name: "call_permission_request" }, body: { text: "SANA aimerait vous appeler." } },
     });
     expect(requests[2]).toMatchObject({ url: "https://graph.facebook.com/v23.0/PNID/settings", body: { calling: { status: "ENABLED", call_icon_visibility: "DEFAULT" } } });
+  });
+
+  it("appelle le fetch de Cloudflare sans le rattacher à un objet (sinon « Illegal invocation » et Wakil ne décroche pas)", async () => {
+    const { requests, fetchFn } = fakeGraph();
+    // Comme dans Cloudflare : fetch refuse d'être appelé comme méthode d'un autre objet.
+    vi.stubGlobal("fetch", function (this: unknown, url: string, init: RequestInit) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation: function called with incorrect `this` reference.");
+      return fetchFn(url, init);
+    });
+    try {
+      await new WhatsAppCalls("TOKEN", "PNID").preAccept("wacid.1", "ANSWER");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(requests.map((r) => [r.method, r.url])).toEqual([["POST", "https://graph.facebook.com/v23.0/PNID/calls"]]);
   });
 
   it("rend l'erreur de Meta avec son code", async () => {
