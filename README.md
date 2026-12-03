@@ -177,7 +177,7 @@ Sans clé, Wakil garde la voix gratuite de Workers AI tant qu'elle existe. Avec 
 
 Le client appuie sur l'icône d'appel dans WhatsApp : Wakil décroche, se présente, l'écoute et lui répond à voix haute. L'équipe peut aussi faire appeler un client par Wakil depuis l'application (« Faire appeler par Wakil »). C'est la même conversation que le fil WhatsApp du client : historique, commandes (avec son numéro), photos envoyées dans le fil, conseiller.
 
-Le son d'un appel WhatsApp passe en WebRTC, ce que Cloudflare ne sait pas recevoir seul. Un petit serveur vocal (dossier `voix/`, sur un VPS) décroche et relie le son à Wakil, exactement comme le bouton « Appeler » du site :
+Le son d'un appel WhatsApp passe en WebRTC, ce que Cloudflare ne sait pas recevoir seul. Un petit serveur vocal (dossier `voix/`, sur un VPS ou un PC) décroche et relie le son à Wakil, exactement comme le bouton « Appeler » du site :
 
 ```
 WhatsApp ──(webhook « calls » : offre SDP)──► Worker ──(ordre)──► serveur vocal ──► réponse SDP
@@ -193,10 +193,13 @@ serveur vocal ──(PCM 16 kHz, WebSocket /voice/ws)──► CallDO ──► 
 **Mise en route (une seule fois)**
 
 1. **Un secret partagé** : dans GitHub (Settings → Secrets and variables → Actions), créez `BRIDGE_SECRET` avec une longue suite de lettres et de chiffres au hasard, puis relancez « Mettre en ligne ».
-2. **Un petit serveur** (VPS Linux avec une adresse IP publique, par exemple Hetzner, environ 5 € par mois) : à la création, donnez la clé SSH publique ; rangez dans GitHub `VPS_HOST` (l'adresse IP) et `VPS_SSH_KEY` (la clé privée). Le workflow « Serveur vocal » teste puis installe tout (Docker compris). Le son utilise des ports UDP : pas de pare-feu qui les bloque.
+2. **Le serveur vocal**, au choix. Il n'ouvre aucun port (le son part en UDP sortant) :
+   - **sur un PC, gratuit, pour essayer** : voir [`voix/README.md`](voix/README.md) (`node src/preparer.js` crée les réglages et copie le secret pour l'étape 1, puis `node src/server.js`). Les appels marchent tant que le PC est allumé ;
+   - **sur un VPS Linux, jour et nuit** (par exemple Hetzner, environ 5 € par mois, ou l'offre gratuite « Always Free » d'Oracle Cloud) : à la création, donnez la clé SSH publique ; rangez dans GitHub `VPS_HOST` (l'adresse IP), `VPS_SSH_KEY` (la clé privée) et, si l'utilisateur n'est pas root, `VPS_USER` (par exemple `ubuntu`). Le workflow « Serveur vocal » teste puis installe tout (Docker compris).
 3. **La voix** : `ELEVENLABS_API_KEY` (voir plus haut). Au téléphone, une voix naturelle compte encore plus.
-4. **Activer les appels sur le numéro** : application → Entreprises → la fiche → WhatsApp → « Activer les appels WhatsApp ». Meta demande en principe une limite de 2 000 messages par jour pour les appels ; les numéros de test en sont dispensés.
-5. Appelez le numéro depuis WhatsApp : Wakil décroche.
+4. **Le webhook des appels** : Meta for Developers → l'application → WhatsApp → Configuration → champs du webhook : abonnez-vous à `calls` (en plus de `messages`).
+5. **Activer les appels sur le numéro** : application → Entreprises → la fiche → WhatsApp → « Activer les appels WhatsApp ». Meta demande en principe une limite de 2 000 messages par jour pour les appels ; les numéros de test en sont dispensés.
+6. Appelez le numéro depuis WhatsApp : Wakil décroche.
 
 Le serveur vocal se teste seul : `cd voix && npm ci && npm test` (un faux WhatsApp et un faux Wakil s'échangent un vrai appel, son compris ; ffmpeg est nécessaire).
 

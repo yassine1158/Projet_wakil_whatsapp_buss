@@ -1,36 +1,35 @@
+// Démarre le serveur vocal : « node src/server.js » (Docker, ou un PC Windows, Mac ou Linux).
+import { existsSync } from "node:fs";
+import { ENV_FILE, loadConfig, readEnvFile } from "./config.js";
 import { Control } from "./control.js";
 import { CallManager } from "./manager.js";
 
-/** Réglages lus dans l'environnement (voir voix/README.md). */
-export function loadConfig(env = process.env) {
-  const worker = (env.WORKER_URL ?? "").trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//.test(worker)) throw new Error("WORKER_URL manquant (par exemple https://wakil-whatsapp.exemple.workers.dev)");
-  const secret = (env.BRIDGE_SECRET ?? "").trim();
-  if (!secret) throw new Error("BRIDGE_SECRET manquant (le même secret que dans GitHub)");
-  const stun = env.STUN_URLS ?? "stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302";
-  return {
-    workerWs: worker.replace(/^http/, "ws"),
-    secret,
-    iceServers: stun.split(",").map((s) => s.trim()).filter(Boolean).map((urls) => ({ urls })),
-  };
-}
-
 const log = (message, err) => console.log(`${new Date().toISOString()} ${message}${err ? ` : ${err?.message ?? err}` : ""}`);
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const config = loadConfig();
-  let control;
-  const manager = new CallManager(config, log, (event) => control.send(event));
-  control = new Control(config, manager, log);
-  control.connect();
-  log(`Serveur vocal de Wakil démarré (${config.workerWs})`);
-
-  const shutdown = () => {
-    log("Arrêt : les appels en cours sont raccrochés");
-    manager.hangupAll();
-    control.stop();
-    setTimeout(() => process.exit(0), 500);
-  };
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
+// Sur un PC, les réglages sont dans voix/.env ; ce qui est déjà dans l'environnement (Docker) passe avant.
+if (existsSync(ENV_FILE)) {
+  for (const [key, value] of Object.entries(readEnvFile(ENV_FILE))) process.env[key] ??= value;
 }
+
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  console.error(`${err.message}\nSur un PC, lancez d'abord « node src/preparer.js » dans le dossier voix.`);
+  process.exit(1);
+}
+
+let control;
+const manager = new CallManager(config, log, (event) => control.send(event));
+control = new Control(config, manager, log);
+control.connect();
+log(`Serveur vocal de Wakil démarré (${config.workerWs})`);
+
+const shutdown = () => {
+  log("Arrêt : les appels en cours sont raccrochés");
+  manager.hangupAll();
+  control.stop();
+  setTimeout(() => process.exit(0), 500);
+};
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
