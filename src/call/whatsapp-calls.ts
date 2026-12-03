@@ -125,7 +125,8 @@ export class WhatsAppCalls {
     private readonly token: string,
     readonly phoneNumberId: string,
     apiVersion = "v23.0",
-    private readonly fetchFn: FetchLike = fetch,
+    // Pas « = fetch » : rangé dans l'objet puis appelé en méthode, Cloudflare refuse (« Illegal invocation »).
+    private readonly fetchFn: FetchLike = (input, init) => fetch(input, init),
   ) {
     this.base = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}`;
   }
