@@ -60,6 +60,7 @@ export class CallManager {
         return {};
       }
       case "hangup": {
+        if (command.reason) this.log(`Appel ${command.callId} : ${command.reason}`);
         this.find(command.callId)?.hangup();
         return {};
       }
