@@ -1,0 +1,10 @@
+# Le son des appels (WebRTC) passe en UDP sur des ports choisis à la volée : le réseau de la machine est partagé.
+services:
+  voix:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

@@ -209,6 +209,8 @@ export async function processPending(deps: EngineDeps): Promise<void> {
   if (!pending.length || !meta) return;
 
   const isWeb = meta.channel === "web";
+  // Phrases dites pendant un appel WhatsApp : la réponse est attendue à voix haute, tout de suite.
+  const inCall = pending.every((m) => m.rawType === "call");
   const sink: ReplySink = deps.sink ?? {
     sendText: (text) => whatsapp.sendText(meta.customerId, text),
     sendImage: (link, caption) => whatsapp.sendImage(meta.customerId, link, caption),
@@ -261,7 +263,7 @@ export async function processPending(deps: EngineDeps): Promise<void> {
   // Le mode essai de l'application reste ouvert, pour que le patron voie ce qu'il réactive.
   if (!meta.test && !isServing(tenant, now)) {
     await notifyOwner(`${TRIAL_ENDED_NOTICE}\n\n💬 Message de ${who(meta)} :\n${blocksToText(blocks)}${contactLine(meta)}`);
-    if (isWeb) await reply(WEB_HANDOFF_REPLY);
+    if (isWeb || inCall) await reply(WEB_HANDOFF_REPLY);
     await saveHistory(storage, [...history, { role: "user", content: blocks }]);
     await finish();
     return;
@@ -272,14 +274,16 @@ export async function processPending(deps: EngineDeps): Promise<void> {
   if (now < handoffUntil) {
     // En coexistence, le patron voit déjà le message dans son application WhatsApp Business.
     if (!(meta.channel === "whatsapp" && tenant.whatsapp?.coexistence)) await notifyOwner(`💬 Nouveau message de ${who(meta)} (conversation suivie par un conseiller) :\n${blocksToText(blocks)}${contactLine(meta)}`);
-    if (isWeb) await reply(WEB_HANDOFF_REPLY);
+    if (isWeb || inCall) await reply(WEB_HANDOFF_REPLY);
     await saveHistory(storage, [...history, { role: "user", content: blocks }]);
     await finish();
     return;
   }
 
   if (!isWeb) {
-    await whatsapp.markReadWithTyping(pending[pending.length - 1].id).catch((e) => log("Accusé de lecture échoué", e));
+    // Une phrase dite pendant un appel n'est pas un message WhatsApp : rien à marquer comme lu.
+    const lastMessage = [...pending].reverse().find((m) => m.rawType !== "call");
+    if (lastMessage) await whatsapp.markReadWithTyping(lastMessage.id).catch((e) => log("Accusé de lecture échoué", e));
   }
 
   if (!catalog) {

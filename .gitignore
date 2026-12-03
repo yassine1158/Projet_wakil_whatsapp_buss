@@ -1,3 +1,5 @@
 node_modules/
 .wrangler/
 .dev.vars
+# Réglages locaux avec des secrets (voix/.env) : jamais dans git
+.env

@@ -40,6 +40,8 @@ export interface CallOptions {
   /** Raccroche après ce silence, quand Wakil n'a plus rien à dire. */
   idleMs?: number;
   endpointer?: Partial<EndpointerOptions>;
+  /** Phrase dite dès le début (au téléphone, Wakil parle en premier). */
+  greeting?: string;
 }
 
 /**
@@ -51,6 +53,7 @@ export class CallSession {
   private readonly endpointer: Endpointer;
   private readonly maxTurns: number;
   private readonly idleMs: number;
+  private readonly greeting: string;
   private queue: Promise<void> = Promise.resolve();
   private turns = 0;
   private pending = 0;
@@ -65,12 +68,28 @@ export class CallSession {
     this.endpointer = new Endpointer(options.endpointer);
     this.maxTurns = options.maxTurns ?? 40;
     this.idleMs = options.idleMs ?? 60_000;
+    this.greeting = options.greeting?.trim() ?? "";
     this.lastActivity = deps.now();
   }
 
   start(): void {
     this.deps.send({ type: "ready" });
-    this.deps.send({ type: "state", state: "listening" });
+    if (!this.greeting) {
+      this.deps.send({ type: "state", state: "listening" });
+      return;
+    }
+    this.pending++;
+    this.queue = this.queue
+      .then(async () => {
+        const generation = this.generation;
+        await this.say(speechChunks(this.greeting), () => this.ended || generation !== this.generation, this.deps.now());
+        if (!this.ended) this.deps.send({ type: "state", state: "listening" });
+      })
+      .catch((err) => this.deps.log?.("Accueil de l'appel échoué", err))
+      .finally(() => {
+        this.pending--;
+        this.lastActivity = this.deps.now();
+      });
   }
 
   /** Son du micro : PCM 16 bits, mono, 16 kHz. */

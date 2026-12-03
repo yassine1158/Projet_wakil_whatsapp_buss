@@ -1,0 +1,18 @@
+{
+  "name": "wakil-voix",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Serveur vocal de Wakil : décroche les appels WhatsApp et les relie à Wakil.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "preparer": "node src/preparer.js",
+    "test": "node --test --test-force-exit test/*.test.js"
+  },
+  "dependencies": {
+    "@roamhq/wrtc": "0.8.0",
+    "ws": "8.18.0"
+  }
+}

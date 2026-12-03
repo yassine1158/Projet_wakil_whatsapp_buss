@@ -1,20 +1,23 @@
 import { DurableObject } from "cloudflare:workers";
 import { loadCatalog } from "../catalog";
-import { webConversation } from "../names";
+import { webConversation, whatsappConversation } from "../names";
 import { tenantById } from "../registry";
 import { speakerFor } from "../speech";
 import type { Env } from "../types";
 import { VOICE_PREFIX } from "../voice";
 import { binaryMessage } from "./audio";
 import { callTranscriber } from "./stt";
+import { phoneGreeting } from "./greeting";
 import { CallSession, type ClientMessage, type ServerMessage } from "./session";
 
 /** Un appel ne dure pas plus de 10 minutes. */
 export const MAX_CALL_MS = 10 * 60_000;
 
 /**
- * Salle d'un appel en direct : tient le WebSocket ouvert avec le navigateur et fait tourner
- * la CallSession. La conversation elle-même (historique, commandes, outils) reste dans ConversationDO.
+ * Salle d'un appel en direct : tient le WebSocket ouvert avec le navigateur (bouton « Appeler »
+ * du site) ou avec le serveur vocal (appel WhatsApp), et fait tourner la CallSession.
+ * La conversation elle-même (historique, commandes, outils) reste dans ConversationDO :
+ * celle du visiteur du site, ou celle du client WhatsApp pour un appel WhatsApp.
  */
 export class CallDO extends DurableObject<Env> {
   private socket: WebSocket | null = null;
@@ -39,7 +42,17 @@ export class CallDO extends DurableObject<Env> {
     } catch {}
     const transcribe = callTranscriber(this.env.AI, hint, (message) => console.log("Appel :", message));
     const speak = speakerFor(this.env);
-    const conversation = this.env.CONVERSATIONS.get(this.env.CONVERSATIONS.idFromName(webConversation(tenant.id, sessionId)));
+
+    // Appel WhatsApp : même conversation que le fil WhatsApp du client (historique, commandes, numéro connu).
+    const pnid = url.searchParams.get("pnid") ?? "";
+    const customer = url.searchParams.get("customer") ?? "";
+    const phone = url.searchParams.get("channel") === "whatsapp" && pnid && customer;
+    const direction = url.searchParams.get("direction") === "out" ? "out" : "in";
+    const think = phone
+      ? (text: string) =>
+          this.env.CONVERSATIONS.get(this.env.CONVERSATIONS.idFromName(whatsappConversation(pnid, customer))).voice(tenant.id, pnid, customer, VOICE_PREFIX + text)
+      : (text: string) =>
+          this.env.CONVERSATIONS.get(this.env.CONVERSATIONS.idFromName(webConversation(tenant.id, sessionId))).chat(tenant.id, sessionId, VOICE_PREFIX + text);
 
     const send = (message: ServerMessage) => {
       if (message.type === "timing") console.log("Appel : délais (ms)", JSON.stringify(message));
@@ -48,14 +61,17 @@ export class CallDO extends DurableObject<Env> {
         if (message.type === "end") server.close(1000, message.reason);
       } catch {}
     };
-    const call = new CallSession({
-      transcribe,
-      think: (text) => conversation.chat(tenant.id, sessionId, VOICE_PREFIX + text),
-      speak: (text) => speak(text),
-      send,
-      now: Date.now,
-      log: (message, err) => console.error(message, err ?? ""),
-    });
+    const call = new CallSession(
+      {
+        transcribe,
+        think,
+        speak: (text) => speak(text),
+        send,
+        now: Date.now,
+        log: (message, err) => console.error(message, err ?? ""),
+      },
+      phone ? { greeting: phoneGreeting(tenant.assistantName, tenant.businessName, direction) } : {},
+    );
     const timer = setTimeout(() => call.end("time"), MAX_CALL_MS);
 
     // Sans ce réglage, les Workers récents livrent le son en Blob, et il était ignoré.

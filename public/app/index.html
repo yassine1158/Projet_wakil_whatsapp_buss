@@ -283,6 +283,7 @@
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 3.5 9 3l1.6 4-2 1.3a11 11 0 0 0 5.1 5.1l1.3-2 4 1.6-.5 2.4A2 2 0 0 1 16.5 17 13.5 13.5 0 0 1 4.5 5a2 2 0 0 1 2.1-1.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-wa" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-web" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18"/></g></symbol>
     <symbol id="i-building" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20"/><path d="M8 8h3M8 12h3M8 16h3" stroke-linecap="round"/></g></symbol>
@@ -629,6 +630,7 @@
             <div class="av ${paused ? "equipe" : ""}">${initials(c)}</div>
             <div style="min-width:0;flex:1"><h1 style="font-size:22px">${esc(convName(c))}</h1><div class="who" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${chan(c)}${c.test ? '<span class="pill annulee">Essai</span>' : ""}</div></div>
             ${c.phone ? `<a class="btn small wa-open" href="${waLink(c.phone)}" target="_blank" rel="noopener">${icon("i-wa")}<span>Ouvrir dans WhatsApp</span></a>` : ""}
+            ${c.channel === "whatsapp" && !c.test ? `<button class="btn small" type="button" id="call-customer">${icon("i-phone")}<span>Faire appeler par Wakil</span></button>` : ""}
           </div>
           <div class="status ${paused ? "equipe" : "wakil"}">
             <p>${paused ? `Vous avez la main jusqu'à ${time(c.handoffUntil)} : Wakil ne répond pas à ce client.` : "Wakil répond à ce client."}</p>
@@ -652,6 +654,22 @@
         try { await api(`conversations/${encodeURIComponent(key)}/${paused ? "resume" : "pause"}`, {}); toast(paused ? "Wakil reprend la conversation." : "Vous avez la main."); }
         catch { toast("L'action n'a pas abouti. Réessayez."); }
         await draw(true); refreshOverview();
+      });
+      document.getElementById("call-customer")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget; btn.disabled = true;
+        try {
+          const res = await api(`conversations/${encodeURIComponent(key)}/call`, {});
+          toast({
+            calling: "Wakil appelle le client sur WhatsApp. L'échange apparaîtra ici.",
+            permission_requested: "WhatsApp demande d'abord au client s'il accepte votre appel. Wakil l'appellera dès qu'il accepte (dans les 30 minutes).",
+            no_permission: "Le client n'a pas autorisé les appels, et WhatsApp ne permet pas de lui redemander pour l'instant.",
+            bridge_offline: "Le serveur vocal n'est pas en ligne : les appels WhatsApp ne sont pas encore disponibles.",
+            no_whatsapp: "Cette entreprise n'a pas encore de numéro WhatsApp relié.",
+          }[res.status] || "Appel demandé.");
+        } catch (err) {
+          toast(err.code === "meta_error" ? `WhatsApp a refusé l'appel : ${err.data?.message || "erreur inconnue"}` : "L'appel n'a pas pu partir. Réessayez.");
+        }
+        btn.disabled = false;
       });
       const form = document.getElementById("reply-form");
       if (form) {
@@ -1074,7 +1092,7 @@
           ${t.whatsapp ? `
             <p style="margin:0"><span class="ok">Relié.</span> ${t.whatsapp.displayPhone ? `Numéro <b>${esc(t.whatsapp.displayPhone)}</b> · ` : ""}Phone number ID <b>${esc(t.whatsapp.phoneNumberId)}</b></p>
             <p class="muted" style="margin:0">${t.whatsapp.coexistence ? "Le numéro reste aussi dans l'application WhatsApp Business : quand vous répondez depuis votre téléphone, Wakil se tait pour ce client." : c.hasWhatsappToken ? "Ce numéro utilise son propre accès Meta." : "Ce numéro utilise l'accès Meta de Wakil (secret WHATSAPP_TOKEN)."}</p>
-            <div class="actions"><button class="btn small danger" type="button" id="wa-off">Délier ce numéro</button></div>`
+            <div class="actions">${self ? "" : `<button class="btn small" type="button" id="wa-calling">${icon("i-phone")}Activer les appels WhatsApp</button>`}<button class="btn small danger" type="button" id="wa-off">Délier ce numéro</button></div>`
           : `<p style="margin:0" class="muted">Pas encore de numéro : Wakil ne répond que sur le site.</p>`}
           ${state.metaSignup ? `<div class="actions"><button class="btn gold" type="button" id="wa-signup">${icon("i-wa")}${t.whatsapp ? "Relier un autre numéro" : "Connecter WhatsApp"}</button></div>
             <p class="hint" style="margin:0">${self ? "Connectez-vous à Facebook et choisissez votre numéro : Meta s'occupe du reste. Le numéro de votre application WhatsApp Business convient : vous la gardez." : "Le patron se connecte à Facebook et choisit son numéro, même celui de son application WhatsApp Business, qu'il garde. Faites-le avec lui, sur son téléphone ou le vôtre."}</p>` : ""}
@@ -1254,6 +1272,12 @@
         await reload("Abonnement mis à jour.");
       } catch (err) { if (err.message !== "unauthorized") toast("La mise à jour n'a pas abouti."); }
     }));
+    document.getElementById("wa-calling")?.addEventListener("click", async (e) => {
+      waError.textContent = ""; e.target.disabled = true;
+      try { await api(`companies/${encodeURIComponent(t.id)}/calling`, {}); toast("Appels WhatsApp activés : vos clients voient l'icône d'appel, et Wakil décroche."); }
+      catch (err) { waFail(err); }
+      e.target.disabled = false;
+    });
     document.getElementById("wa-off")?.addEventListener("click", async () => {
       if (!confirm("Délier ce numéro ? Wakil ne répondra plus sur WhatsApp pour cette entreprise.")) return;
       try { await api(`companies/${encodeURIComponent(t.id)}/whatsapp/disconnect`, {}); await reload("Numéro délié."); } catch (err) { waFail(err); }

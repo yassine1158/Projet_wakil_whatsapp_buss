@@ -1,0 +1,105 @@
+# Serveur vocal des appels WhatsApp (dossier voix/) : testé, puis installé sur le petit serveur (VPS)
+# à chaque changement sur main, ou à la demande depuis l'onglet Actions.
+# Secrets à ranger dans GitHub (Settings → Secrets and variables → Actions) :
+#   VPS_HOST       adresse IP du serveur
+#   VPS_SSH_KEY    clé SSH privée qui ouvre le serveur (la clé publique est donnée à l'hébergeur)
+#   BRIDGE_SECRET  le même secret que pour le Worker
+# Facultatif : VPS_USER (root par défaut ; sinon un utilisateur avec sudo, comme « ubuntu » chez
+# Oracle Cloud) et la variable WORKER_URL (sinon l'adresse workers.dev de Wakil).
+# Sans VPS_HOST, rien n'est installé : le serveur vocal tourne ailleurs (par exemple sur un PC).
+name: Serveur vocal
+
+on:
+  push:
+    branches: [main]
+    paths: ["voix/**", ".github/workflows/voix.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: serveur-vocal
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tester:
+    name: Tester
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: voix
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: voix/package-lock.json
+      - name: ffmpeg
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: npm ci
+      - name: Appel de bout en bout (faux WhatsApp, faux Wakil)
+        run: npm test
+
+  installer:
+    name: Installer sur le serveur
+    needs: tester
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER || 'root' }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      BRIDGE_SECRET: ${{ secrets.BRIDGE_SECRET }}
+      WORKER_URL: ${{ vars.WORKER_URL || 'https://wakil-whatsapp.yassinechaabane72.workers.dev' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier les secrets
+        id: secrets
+        run: |
+          if [ -z "$VPS_HOST" ]; then
+            echo "::notice::Pas de VPS_HOST : rien à installer (le serveur vocal tourne ailleurs, par exemple sur un PC)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          missing=""
+          for name in VPS_SSH_KEY BRIDGE_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Secrets manquants :$missing (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Clé SSH
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 15 "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      # Hors root, les commandes d'administration passent par sudo ($S).
+      - name: Envoyer le serveur vocal
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          umask 077
+          printf 'WORKER_URL=%s\nBRIDGE_SECRET=%s\n' "$WORKER_URL" "$BRIDGE_SECRET" > voix/.env
+          ssh "$VPS_USER@$VPS_HOST" 'set -e
+            S=$([ "$(id -u)" = 0 ] || echo sudo)
+            $S mkdir -p /opt/wakil-voix && $S chown "$(id -un)" /opt/wakil-voix
+            command -v rsync >/dev/null || ($S apt-get update -qq && $S apt-get install -y -qq rsync)'
+          rsync -az --delete --exclude node_modules --exclude test voix/ "$VPS_USER@$VPS_HOST:/opt/wakil-voix/"
+          rm -f voix/.env
+
+      - name: Démarrer
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          ssh "$VPS_USER@$VPS_HOST" 'set -e
+            S=$([ "$(id -u)" = 0 ] || echo sudo)
+            command -v docker >/dev/null || curl -fsSL https://get.docker.com | $S sh
+            cd /opt/wakil-voix && chmod 600 .env
+            $S docker compose up -d --build --remove-orphans
+            sleep 5
+            $S docker compose logs --tail 20'

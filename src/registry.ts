@@ -72,15 +72,17 @@ const NO_WHATSAPP: WhatsAppSender = {
  */
 export async function whatsappFor(env: Env, tenant: Tenant): Promise<WhatsAppSender> {
   const own = tenant.whatsapp?.phoneNumberId;
-  if (own) {
-    let token = env.WHATSAPP_TOKEN;
-    try {
-      token = (await inbox(env).tenantSecrets(tenant.id))?.whatsappToken ?? token;
-    } catch (err) {
-      console.error("Lecture du jeton WhatsApp échouée", err);
-    }
-    return new WhatsAppClient(token, own, env.GRAPH_API_VERSION);
-  }
+  if (own) return new WhatsAppClient(await whatsappTokenFor(env, tenant), own, env.GRAPH_API_VERSION);
   const platform = wakil.leads.senderPhoneNumberId;
   return isPlaceholder(platform) ? NO_WHATSAPP : new WhatsAppClient(env.WHATSAPP_TOKEN, platform, env.GRAPH_API_VERSION);
+}
+
+/** Jeton qui parle pour le numéro de l'entreprise : le sien s'il a été relié avec son propre jeton, sinon celui de la plateforme. */
+export async function whatsappTokenFor(env: Env, tenant: Tenant): Promise<string> {
+  try {
+    return (await inbox(env).tenantSecrets(tenant.id))?.whatsappToken ?? env.WHATSAPP_TOKEN;
+  } catch (err) {
+    console.error("Lecture du jeton WhatsApp échouée", err);
+    return env.WHATSAPP_TOKEN;
+  }
 }

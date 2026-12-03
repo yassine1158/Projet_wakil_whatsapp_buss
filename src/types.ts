@@ -1,3 +1,4 @@
+import type { VoiceBridgeDO } from "./call/bridge-do";
 import type { CallDO } from "./call/call-do";
 import type { ConversationDO } from "./conversation-do";
 import type { InboxDO } from "./inbox-do";
@@ -8,6 +9,10 @@ export interface Env {
   INBOX: DurableObjectNamespace<InboxDO>;
   /** Appels en direct depuis le chat du site : un Durable Object par appel. */
   CALLS: DurableObjectNamespace<CallDO>;
+  /** Lien avec le serveur vocal qui décroche les appels WhatsApp (un seul Durable Object). */
+  VOICE_BRIDGE: DurableObjectNamespace<VoiceBridgeDO>;
+  /** Secret partagé avec le serveur vocal (appels WhatsApp). */
+  BRIDGE_SECRET?: string;
   /** Mot de passe de l'administrateur de l'application (/app) ; signe aussi les sessions. */
   ADMIN_PASSWORD?: string;
   /** Inscription intégrée de Meta (« Connecter WhatsApp ») : identifiants publics de l'application Meta. */
