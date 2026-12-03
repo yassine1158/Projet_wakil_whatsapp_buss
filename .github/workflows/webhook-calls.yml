@@ -1,0 +1,55 @@
+# Une seule fois : abonne le webhook WhatsApp de l'app WAKIL au champ « calls » (en gardant les champs déjà là),
+# puis montre les numéros du compte et l'état de leurs appels (lecture seule). Lancé par un push sur cette branche.
+name: Webhook Meta (appels)
+
+on:
+  push:
+    branches: [webhook-calls]
+
+permissions:
+  contents: read
+
+jobs:
+  abonner:
+    runs-on: ubuntu-latest
+    env:
+      G: https://graph.facebook.com/v23.0
+      APP_ID: "1460129129383365"
+      APP_SECRET: ${{ secrets.WHATSAPP_APP_SECRET }}
+      VERIFY_TOKEN: ${{ secrets.WHATSAPP_VERIFY_TOKEN }}
+      WA_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+      WABA_ID: ${{ secrets.WHATSAPP_WABA_ID }}
+      CALLBACK: https://wakil-whatsapp.yassinechaabane72.workers.dev/webhook
+    steps:
+      - name: Abonner le webhook au champ calls
+        run: |
+          set -euo pipefail
+          app_token="$APP_ID|$APP_SECRET"
+          show() { jq -c '[.data[]? | {object, callback_url, active, fields: [.fields[].name]}]'; }
+          subs=$(curl -sS -G "$G/$APP_ID/subscriptions" --data-urlencode "access_token=$app_token")
+          if jq -e .error >/dev/null <<<"$subs"; then echo "::error::Lecture des abonnements : $(jq -c .error <<<"$subs")"; exit 1; fi
+          echo "Avant : $(show <<<"$subs")"
+          cb=$(jq -r '[.data[] | select(.object=="whatsapp_business_account") | .callback_url][0] // empty' <<<"$subs")
+          fields=$(jq -r '[.data[] | select(.object=="whatsapp_business_account") | .fields[].name] + ["messages","calls"] | unique | join(",")' <<<"$subs")
+          echo "Champs demandés : $fields"
+          res=$(curl -sS -X POST "$G/$APP_ID/subscriptions" \
+            --data-urlencode "object=whatsapp_business_account" \
+            --data-urlencode "callback_url=${cb:-$CALLBACK}" \
+            --data-urlencode "verify_token=$VERIFY_TOKEN" \
+            --data-urlencode "fields=$fields" \
+            --data-urlencode "access_token=$app_token")
+          echo "Réponse de Meta : $(jq -c . <<<"$res")"
+          echo "Après : $(curl -sS -G "$G/$APP_ID/subscriptions" --data-urlencode "access_token=$app_token" | show)"
+          jq -e '.success == true' >/dev/null <<<"$res"
+
+      - name: Numéros du compte et état des appels (lecture seule)
+        if: always()
+        run: |
+          set -uo pipefail
+          nums=$(curl -sS -G "$G/$WABA_ID/phone_numbers" --data-urlencode "fields=id,display_phone_number,verified_name,quality_rating" -H "Authorization: Bearer $WA_TOKEN")
+          if jq -e .error >/dev/null <<<"$nums"; then echo "::error::Numéros : $(jq -c .error <<<"$nums")"; exit 1; fi
+          # Numéros masqués : les journaux d'un dépôt public sont visibles de tous.
+          jq -r '.data[] | "\(.id) | \(.verified_name) | …\(.display_phone_number | gsub("[^0-9]"; "") | .[-4:]) | qualité \(.quality_rating)"' <<<"$nums"
+          for id in $(jq -r '.data[].id' <<<"$nums"); do
+            echo "Appels du $id : $(curl -sS -G "$G/$id/settings" -H "Authorization: Bearer $WA_TOKEN" | jq -c '.calling // .error // .')"
+          done
