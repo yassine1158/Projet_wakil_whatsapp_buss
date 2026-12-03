@@ -1,5 +1,6 @@
 import { tenantById, tenantByPhoneNumberId, whatsappTokenFor } from "../registry";
 import type { Env, Tenant } from "../types";
+import { WhatsAppError } from "../whatsapp";
 import type { CallRoom, VoiceBridgeDO } from "./bridge-do";
 import { WhatsAppCalls, type CallEvent, type CallStatusUpdate, type PermissionReply } from "./whatsapp-calls";
 
@@ -34,6 +35,12 @@ export function callFlowDeps(env: Env): CallFlowDeps {
   };
 }
 
+/** Raison lisible d'un échec : le message de Meta, avec le statut HTTP et le code d'erreur. */
+export function describeError(err: unknown): string {
+  if (err instanceof WhatsAppError) return `${err.message} (HTTP ${err.status}${err.code !== undefined ? `, code ${err.code}` : ""})`;
+  return err instanceof Error ? err.message : String(err);
+}
+
 /** Un événement d'appel arrive de Meta. */
 export async function onCallEvent(deps: CallFlowDeps, event: CallEvent): Promise<void> {
   const tenant = await deps.tenantByPhoneNumberId(event.phoneNumberId);
@@ -41,7 +48,8 @@ export async function onCallEvent(deps: CallFlowDeps, event: CallEvent): Promise
   const calls = await deps.calls(tenant, event.phoneNumberId);
 
   if (event.event === "terminate") {
-    await deps.bridge.command({ type: "hangup", callId: event.callId }).catch(() => {});
+    const reason = `fin de l'appel chez WhatsApp${event.status ? ` (${event.status})` : ""}`;
+    await deps.bridge.command({ type: "hangup", callId: event.callId, reason }).catch(() => {});
     await deps.bridge.forget(event.callId);
     return;
   }
@@ -58,19 +66,33 @@ export async function onCallEvent(deps: CallFlowDeps, event: CallEvent): Promise
   if (!event.sdp || !event.customer) return;
   if (!(await deps.bridge.connected())) {
     deps.log(`Appel ${event.callId} refusé : serveur vocal déconnecté`);
-    await calls.reject(event.callId).catch((err) => deps.log("Refus de l'appel échoué", err));
+    await calls.reject(event.callId).catch((err) => deps.log(`Appel ${event.callId} : refus chez Meta échoué : ${describeError(err)}`));
     return;
   }
   const room: CallRoom = { tenant: tenant.id, pnid: event.phoneNumberId, customer: event.customer, direction: "in" };
+  let stage: "bridge" | "meta" = "bridge";
+  let preAcceptError: string | undefined;
   try {
     const { sdp } = await deps.bridge.command({ type: "answer", callId: event.callId, sdp: event.sdp });
     if (!sdp) throw new Error("Réponse SDP vide");
-    await calls.preAccept(event.callId, sdp);
+    stage = "meta";
+    // pre_accept ne fait que préparer la connexion : s'il est refusé, on décroche quand même.
+    try {
+      await calls.preAccept(event.callId, sdp);
+    } catch (err) {
+      preAcceptError = describeError(err);
+      deps.log(`Appel ${event.callId} : pre_accept refusé par Meta, on décroche quand même : ${preAcceptError}`);
+    }
     await calls.accept(event.callId, sdp);
   } catch (err) {
-    deps.log(`Appel ${event.callId} : décrochage échoué`, err);
-    await deps.bridge.command({ type: "hangup", callId: event.callId }).catch(() => {});
-    await calls.reject(event.callId).catch(() => {});
+    // La raison part aussi au serveur vocal, qui l'affiche : on voit sur le PC pourquoi Wakil n'a pas décroché.
+    const reason =
+      stage === "bridge"
+        ? `le serveur vocal n'a pas pu répondre : ${describeError(err)}`
+        : `Meta a refusé de décrocher : ${describeError(err)}${preAcceptError ? ` (pre_accept : ${preAcceptError})` : ""}`;
+    deps.log(`Appel ${event.callId} : ${reason}`);
+    await deps.bridge.command({ type: "hangup", callId: event.callId, reason }).catch(() => {});
+    await calls.reject(event.callId).catch((e) => deps.log(`Appel ${event.callId} : refus chez Meta échoué : ${describeError(e)}`));
     return;
   }
   await deps.bridge.remember({ ...room, callId: event.callId, startedAt: deps.now() });
@@ -80,7 +102,7 @@ export async function onCallEvent(deps: CallFlowDeps, event: CallEvent): Promise
 /** Statut d'un appel sortant (sonne, accepté, refusé). Un refus raccroche côté serveur vocal. */
 export async function onCallStatus(deps: CallFlowDeps, update: CallStatusUpdate): Promise<void> {
   if (update.status !== "REJECTED") return;
-  await deps.bridge.command({ type: "hangup", callId: update.callId }).catch(() => {});
+  await deps.bridge.command({ type: "hangup", callId: update.callId, reason: "le client a refusé l'appel" }).catch(() => {});
   await deps.bridge.forget(update.callId);
 }
 

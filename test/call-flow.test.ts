@@ -3,13 +3,17 @@ import type { ActiveCall, BridgeCommand } from "../src/call/bridge-do";
 import { onCallEvent, onCallStatus, onPermissionReply, startOutboundCall, WANTED_CALL_TTL_MS, type CallFlowDeps } from "../src/call/flow";
 import type { CallPermission } from "../src/call/whatsapp-calls";
 import type { Tenant } from "../src/types";
+import { WhatsAppError } from "../src/whatsapp";
 
 const tenant = { id: "sana", businessName: "SANA", assistantName: "Wakil", whatsapp: { phoneNumberId: "PNID" } } as unknown as Tenant;
 const NOW = 1_764_000_000_000;
 
 /** Un faux Meta et un faux serveur vocal qui notent tout ce qu'on leur demande, dans l'ordre. */
-function setup(options: { connected?: boolean; permission?: CallPermission; answerFails?: boolean } = {}) {
+function setup(options: { connected?: boolean; permission?: CallPermission; answerFails?: boolean; preAcceptFails?: Error; acceptFails?: Error } = {}) {
   const log: string[] = [];
+  /** Raisons données au serveur vocal quand Wakil raccroche, et messages du journal du Worker. */
+  const reasons: string[] = [];
+  const messages: string[] = [];
   const remembered = new Map<string, ActiveCall>();
   const wanted = new Map<string, { tenant: string; at: number }>();
   let now = NOW;
@@ -17,8 +21,14 @@ function setup(options: { connected?: boolean; permission?: CallPermission; answ
     tenantByPhoneNumberId: async (pnid) => (pnid === "PNID" ? tenant : undefined),
     tenantById: async (id) => (id === "sana" ? tenant : undefined),
     calls: async () => ({
-      preAccept: async (id: string, sdp: string) => void log.push(`meta pre_accept ${id} ${sdp}`),
-      accept: async (id: string, sdp: string) => void log.push(`meta accept ${id} ${sdp}`),
+      preAccept: async (id: string, sdp: string) => {
+        log.push(`meta pre_accept ${id} ${sdp}`);
+        if (options.preAcceptFails) throw options.preAcceptFails;
+      },
+      accept: async (id: string, sdp: string) => {
+        log.push(`meta accept ${id} ${sdp}`);
+        if (options.acceptFails) throw options.acceptFails;
+      },
       reject: async (id: string) => void log.push(`meta reject ${id}`),
       terminate: async (id: string) => void log.push(`meta terminate ${id}`),
       connect: async (to: string, sdp: string, opaque?: string) => (log.push(`meta connect ${to} ${sdp} ${opaque}`), "wacid.OUT"),
@@ -29,6 +39,7 @@ function setup(options: { connected?: boolean; permission?: CallPermission; answ
       connected: async () => options.connected ?? true,
       command: async (c: BridgeCommand) => {
         log.push(`bridge ${c.type} ${c.callId}${"as" in c ? ` ${c.as}` : ""}${"local" in c && c.local ? ` ${c.local}` : ""}`);
+        if (c.type === "hangup" && c.reason) reasons.push(c.reason);
         if (c.type === "answer") {
           if (options.answerFails) throw new Error("pas de réponse");
           return { sdp: "ANSWER" };
@@ -47,9 +58,9 @@ function setup(options: { connected?: boolean; permission?: CallPermission; answ
       },
     } as never,
     now: () => now,
-    log: () => {},
+    log: (message: string) => void messages.push(message),
   };
-  return { deps, log, remembered, wanted, advance: (ms: number) => (now += ms) };
+  return { deps, log, reasons, messages, remembered, wanted, advance: (ms: number) => (now += ms) };
 }
 
 const incoming = { event: "connect" as const, callId: "wacid.IN", phoneNumberId: "PNID", direction: "USER_INITIATED" as const, customer: "21650123456", sdp: "OFFER", sdpType: "offer" as const };
@@ -69,9 +80,31 @@ describe("appel entrant", () => {
   });
 
   it("raccroche proprement si le décrochage échoue", async () => {
-    const { deps, log, remembered } = setup({ answerFails: true });
+    const { deps, log, reasons, remembered } = setup({ answerFails: true });
     await onCallEvent(deps, incoming);
     expect(log).toEqual(["bridge answer wacid.IN", "bridge hangup wacid.IN", "meta reject wacid.IN"]);
+    expect(reasons).toEqual(["le serveur vocal n'a pas pu répondre : pas de réponse"]);
+    expect(remembered.size).toBe(0);
+  });
+
+  it("décroche quand même si Meta refuse pre_accept, et le note", async () => {
+    const { deps, log, messages, remembered } = setup({ preAcceptFails: new WhatsAppError("Invalid parameter", 400, 100) });
+    await onCallEvent(deps, incoming);
+    expect(log).toEqual(["bridge answer wacid.IN", "meta pre_accept wacid.IN ANSWER", "meta accept wacid.IN ANSWER", "bridge start wacid.IN"]);
+    expect(messages).toEqual(["Appel wacid.IN : pre_accept refusé par Meta, on décroche quand même : Invalid parameter (HTTP 400, code 100)"]);
+    expect(remembered.has("wacid.IN")).toBe(true);
+  });
+
+  it("dit au serveur vocal pourquoi Meta refuse de décrocher", async () => {
+    const { deps, log, reasons, remembered } = setup({
+      preAcceptFails: new WhatsAppError("Invalid parameter", 400, 100),
+      acceptFails: new WhatsAppError("(#138004) Error while connecting the call", 400, 138004),
+    });
+    await onCallEvent(deps, incoming);
+    expect(log.slice(-2)).toEqual(["bridge hangup wacid.IN", "meta reject wacid.IN"]);
+    expect(reasons).toEqual([
+      "Meta a refusé de décrocher : (#138004) Error while connecting the call (HTTP 400, code 138004) (pre_accept : Invalid parameter (HTTP 400, code 100))",
+    ]);
     expect(remembered.size).toBe(0);
   });
 
@@ -82,10 +115,11 @@ describe("appel entrant", () => {
   });
 
   it("à la fin de l'appel, le serveur vocal raccroche et l'appel est oublié", async () => {
-    const { deps, log, remembered } = setup();
+    const { deps, log, reasons, remembered } = setup();
     await onCallEvent(deps, incoming);
     await onCallEvent(deps, { ...incoming, event: "terminate", sdp: undefined, sdpType: undefined, status: "COMPLETED" });
     expect(log.at(-1)).toBe("bridge hangup wacid.IN");
+    expect(reasons).toEqual(["fin de l'appel chez WhatsApp (COMPLETED)"]);
     expect(remembered.size).toBe(0);
   });
 });

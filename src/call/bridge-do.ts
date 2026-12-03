@@ -23,7 +23,8 @@ export type BridgeCommand =
   | { type: "bind"; callId: string; as: string }
   /** Appel sortant : la réponse SDP du client (retrouvé par l'identifiant Meta ou provisoire). */
   | { type: "remote"; callId: string; sdp: string; local?: string }
-  | { type: "hangup"; callId: string };
+  /** `reason` : pourquoi Wakil raccroche, affiché par le serveur vocal (un refus de Meta, par exemple). */
+  | { type: "hangup"; callId: string; reason?: string };
 
 /** Un appel en cours, gardé pour pouvoir raccrocher chez Meta quand le serveur vocal le termine. */
 export interface ActiveCall extends CallRoom {
