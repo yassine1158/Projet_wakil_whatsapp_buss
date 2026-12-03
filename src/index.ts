@@ -6,14 +6,18 @@ import { handleLead } from "./leads";
 import { handleChat } from "./web";
 import { handleVoice } from "./voice";
 import { handleCall } from "./call/route";
+import { callFlowDeps, onCallEvent, onCallStatus, onPermissionReply } from "./call/flow";
+import { handleBridgeSocket, handleVoiceSocket } from "./call/voice-route";
+import { parseCallWebhook, parsePermissionReplies } from "./call/whatsapp-calls";
 import { parseEchoes, parseWebhook, verifySignature, WhatsAppClient } from "./whatsapp";
 
 export { ConversationDO } from "./conversation-do";
 export { InboxDO } from "./inbox-do";
 export { CallDO } from "./call/call-do";
+export { VoiceBridgeDO } from "./call/bridge-do";
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === "/webhook" && request.method === "GET") {
@@ -52,6 +56,19 @@ export default {
         if (!tenant || !echo.to) continue;
         await conversation(env, echo.phoneNumberId, echo.to).ownerEcho(tenant.id, echo.phoneNumberId, echo.to, { id: echo.id, text: echo.text, at: echo.timestamp });
       }
+      // Appels WhatsApp : décrocher prend un peu de temps, le 200 part d'abord.
+      const calls = parseCallWebhook(payload);
+      const permissions = parsePermissionReplies(payload);
+      if (calls.events.length || calls.statuses.length || permissions.length) {
+        const deps = callFlowDeps(env);
+        const run = (label: string, work: Promise<unknown>) => {
+          const done = work.catch((err) => console.error(label, err));
+          if (ctx) ctx.waitUntil(done);
+        };
+        for (const event of calls.events) run(`Appel ${event.callId} (${event.event})`, onCallEvent(deps, event));
+        for (const update of calls.statuses) run(`Appel ${update.callId} (${update.status})`, onCallStatus(deps, update));
+        for (const reply of permissions) run("Autorisation d'appel", onPermissionReply(deps, reply));
+      }
       // Répondre vite : Meta renvoie la notification si le 200 tarde.
       return new Response("OK");
     }
@@ -66,6 +83,15 @@ export default {
 
     if (url.pathname === "/call") {
       return handleCall(request, env, url);
+    }
+
+    // Serveur vocal des appels WhatsApp : ses ordres, puis le son de chaque appel.
+    if (url.pathname === "/voice/bridge") {
+      return handleBridgeSocket(request, env);
+    }
+
+    if (url.pathname === "/voice/ws") {
+      return handleVoiceSocket(request, env, url);
     }
 
     if (url.pathname.startsWith("/api/")) {

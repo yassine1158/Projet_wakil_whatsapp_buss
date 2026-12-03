@@ -97,6 +97,31 @@ export class ConversationDO extends DurableObject<Env> {
     return replies;
   }
 
+  /**
+   * Appel WhatsApp : une phrase dite par le client, transcrite. Même conversation que son fil
+   * WhatsApp (historique, commandes, numéro connu) ; les réponses reviennent pour être dites à voix
+   * haute, et une photo demandée part dans le fil WhatsApp.
+   */
+  async voice(tenantId: string, phoneNumberId: string, customer: string, text: string): Promise<WebReply[]> {
+    const tenant = await tenantById(this.env, tenantId);
+    if (!tenant) return [];
+    const now = Date.now();
+    const meta: ConversationMeta = { channel: "whatsapp", tenantId, phoneNumberId, customerId: customer, customerPhone: customer };
+    const message: IncomingMessage = { id: crypto.randomUUID(), from: customer, timestamp: now, kind: "text", text, rawType: "call" };
+    await addIncoming(this.ctx.storage, meta, message);
+
+    const replies: WebReply[] = [];
+    const deps = await this.engineDeps(tenant);
+    await processPending({
+      ...deps,
+      sink: {
+        sendText: async (t) => void replies.push({ type: "text", text: t }),
+        sendImage: (url, caption) => deps.whatsapp.sendImage(customer, url, caption),
+      },
+    });
+    return replies;
+  }
+
   /** Fil de la conversation, pour l'application. */
   async transcript(): Promise<Transcript> {
     const storage = this.ctx.storage;

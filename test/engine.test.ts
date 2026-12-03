@@ -697,3 +697,27 @@ describe("numéro gardé dans l'application WhatsApp Business (coexistence)", ()
     expect(await storage.get<unknown[]>("orders")).toHaveLength(1);
   });
 });
+
+describe("phrases dites pendant un appel WhatsApp", () => {
+  const callMeta = { channel: "whatsapp" as const, tenantId: "sicar", phoneNumberId: "PNID", customerId: CLIENT, customerPhone: CLIENT };
+
+  it("répond pour être dit à voix haute, sans accusé de lecture ni vocal WhatsApp", async () => {
+    await addIncoming(storage, callMeta, msg("c1", { text: "[Appel vocal] Vous avez du gravier ?", rawType: "call" }));
+    const { client } = fakeClaude([{ stop_reason: "end_turn", content: [{ type: "text", text: "Oui, du gravier 15/25." } as Anthropic.Beta.BetaContentBlock] }]);
+    const said: string[] = [];
+    await processPending(deps(client, { sink: { sendText: async (t) => void said.push(t), sendImage: async () => {} } }));
+    expect(said).toEqual(["Oui, du gravier 15/25."]);
+    expect(whatsapp.read).toEqual([]);
+    expect(whatsapp.sent).toEqual([]);
+  });
+
+  it("quand l'équipe a la main, dit au client qu'un conseiller le rappelle", async () => {
+    await storage.put("handoffUntil", NOW + 3_600_000);
+    await addIncoming(storage, callMeta, msg("c2", { text: "[Appel vocal] Allô ?", rawType: "call" }));
+    const { client, requests } = fakeClaude([]);
+    const said: string[] = [];
+    await processPending(deps(client, { sink: { sendText: async (t) => void said.push(t), sendImage: async () => {} } }));
+    expect(said).toEqual([WEB_HANDOFF_REPLY]);
+    expect(requests).toHaveLength(0);
+  });
+});

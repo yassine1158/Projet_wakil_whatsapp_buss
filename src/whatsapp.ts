@@ -98,6 +98,8 @@ function normalizeMessage(m: any, name: string | undefined): IncomingMessage | n
     case "button":
       return { ...base, kind: "text", text: m.button?.text ?? "" };
     case "interactive": {
+      // Réponse à une demande d'autorisation d'appel : traitée par les appels, pas par la conversation.
+      if (m.interactive?.type === "call_permission_reply") return null;
       const reply = m.interactive?.button_reply ?? m.interactive?.list_reply;
       return { ...base, kind: "text", text: reply?.title ?? "" };
     }

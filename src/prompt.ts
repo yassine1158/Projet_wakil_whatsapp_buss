@@ -2,11 +2,17 @@ import { formatBusinessInfo, formatCatalog } from "./catalog";
 import { PERSONALITY, PLAYBOOK } from "./playbook";
 import type { Catalog, Channel, ConversationMeta, Tenant } from "./types";
 
+/** Règle des messages dits à voix haute (bouton « Appeler » du site, appels WhatsApp). */
+const SPOKEN_CALL =
+  "Un message qui commence par [Appel vocal] a été dit à voix haute et transcrit automatiquement, et ta réponse sera lue à voix haute : 1 à 3 phrases courtes, sans liste, sans émoji ni mise en forme, les prix et quantités en toutes lettres si possible ; fais répéter un produit, une quantité ou un lieu mal compris, et pour le numéro de téléphone, relis-le chiffre par chiffre avant de l'utiliser.";
+
 const CHANNEL_RULES: Record<Channel, string> = {
   whatsapp:
-    "Canal : WhatsApp. Le numéro du client est déjà connu : ne le lui demande pas.",
+    "Canal : WhatsApp. Le numéro du client est déjà connu : ne le lui demande pas. Le client peut aussi t'appeler sur WhatsApp, ou tu peux l'appeler : " +
+    SPOKEN_CALL +
+    " Au téléphone, tu t'es déjà présenté en décrochant : ne te présente pas une deuxième fois.",
   web:
-    "Canal : le chat du site web. Tu ne connais pas le numéro du client. Avant record_order ou request_human, demande-lui son numéro de téléphone (WhatsApp de préférence) pour que l'équipe puisse le recontacter, et passe-le dans customer_phone. Le client ne peut envoyer que du texte ici : s'il veut envoyer une photo ou un vocal, propose-lui WhatsApp. Le chat affiche déjà un message d'accueil où tu te présentes : ne te présente pas une deuxième fois. Un message qui commence par [Appel vocal] a été dit à voix haute et transcrit automatiquement, et ta réponse sera lue à voix haute : 1 à 3 phrases courtes, sans liste, sans émoji ni mise en forme, les prix et quantités en toutes lettres si possible ; fais répéter un produit, une quantité ou un lieu mal compris, et pour le numéro de téléphone, relis-le chiffre par chiffre avant de l'utiliser.",
+    "Canal : le chat du site web. Tu ne connais pas le numéro du client. Avant record_order ou request_human, demande-lui son numéro de téléphone (WhatsApp de préférence) pour que l'équipe puisse le recontacter, et passe-le dans customer_phone. Le client ne peut envoyer que du texte ici : s'il veut envoyer une photo ou un vocal, propose-lui WhatsApp. Le chat affiche déjà un message d'accueil où tu te présentes : ne te présente pas une deuxième fois. " + SPOKEN_CALL,
 };
 
 const SPOKEN_TOO =

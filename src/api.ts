@@ -1,3 +1,5 @@
+import { callFlowDeps, startOutboundCall } from "./call/flow";
+import { WhatsAppCalls } from "./call/whatsapp-calls";
 import { createToken, hashPassword, samePassword, verifyPassword, verifyToken, type Role } from "./auth";
 import { loadCatalog } from "./catalog";
 import { completeWhatsappSignup, parseTenantInput, TENANT_ID_RE } from "./companies";
@@ -8,7 +10,7 @@ import type { InboxDO } from "./inbox-do";
 import { notifyWakilTeam } from "./leads";
 import { LEAD_STATUSES, ORDER_STATUSES, type LeadStatus, type OrderStatus } from "./inbox-types";
 import { INBOX_NAME, webConversation } from "./names";
-import { configTenantIds, invalidateTenants, listTenants, tenantById } from "./registry";
+import { configTenantIds, invalidateTenants, listTenants, tenantById, whatsappTokenFor } from "./registry";
 import { handleSignup } from "./signup";
 import { changeSubscription, startTrial, subscriptionView } from "./subscription";
 import { PLANS, type Env, type HostedNumber, type Plan, type Tenant } from "./types";
@@ -123,6 +125,18 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         if (!text || text.length > 4000) return json({ error: "bad_request" }, 400);
         const result = await conversation.teamReply(text);
         return json(result, result.ok ? 200 : 409);
+      }
+      // L'équipe fait appeler le client par Wakil sur WhatsApp (avec son autorisation, demandée au besoin).
+      if (action === "call") {
+        if (row.channel !== "whatsapp") return json({ error: "web_channel" }, 409);
+        const callTenant = await tenantById(env, row.tenant);
+        if (!callTenant) return json({ error: "not_found" }, 404);
+        try {
+          const result = await startOutboundCall(callFlowDeps(env), callTenant, row.customerId);
+          return json(result);
+        } catch (err) {
+          return json({ error: "meta_error", message: (err as Error).message }, 502);
+        }
       }
       return json({ error: "not_found" }, 404);
     }
@@ -286,6 +300,18 @@ async function handleCompanies(
       ...tenant,
       subscription: changeSubscription(tenant.subscription, { plan, trialDays: count(body.trialDays, 60), paidMonths: count(body.paidMonths, 12) }, Date.now()),
     });
+  }
+
+  // Active les appels WhatsApp sur le numéro de l'entreprise (icône d'appel dans WhatsApp).
+  if (action === "calling") {
+    const pnid = tenant.whatsapp?.phoneNumberId;
+    if (!pnid) return json({ error: "no_whatsapp" }, 400);
+    try {
+      await new WhatsAppCalls(await whatsappTokenFor(env, tenant), pnid, env.GRAPH_API_VERSION).enableCalling();
+      return json({ ok: true });
+    } catch (err) {
+      return json({ error: "meta_error", message: (err as Error).message }, 502);
+    }
   }
 
   if (action === "delete") {

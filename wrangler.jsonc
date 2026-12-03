@@ -13,12 +13,15 @@
       // Boîte de réception lue par l'application (/app)
       { "name": "INBOX", "class_name": "InboxDO" },
       // Appels en direct depuis le chat du site
-      { "name": "CALLS", "class_name": "CallDO" }
+      { "name": "CALLS", "class_name": "CallDO" },
+      // Lien avec le serveur vocal (appels WhatsApp)
+      { "name": "VOICE_BRIDGE", "class_name": "VoiceBridgeDO" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ConversationDO", "InboxDO"] },
-    { "tag": "v2", "new_sqlite_classes": ["CallDO"] }
+    { "tag": "v2", "new_sqlite_classes": ["CallDO"] },
+    { "tag": "v3", "new_sqlite_classes": ["VoiceBridgeDO"] }
   ],
   // Le script du chat web (public/wakil-chat.js), servi tel quel
   "assets": { "directory": "./public" },
