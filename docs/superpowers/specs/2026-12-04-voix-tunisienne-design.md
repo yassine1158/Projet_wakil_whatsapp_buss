@@ -1,6 +1,6 @@
 # La voix tunisienne de Wakil — conception
 
-*4 décembre 2026 · brouillon à valider par le patron*
+*4 décembre 2026 · à valider par le patron*
 
 ## Pourquoi
 
@@ -17,8 +17,8 @@ Une fois la clé corrigée, Wakil a parlé, mais en français et grâce à Eleve
 
 1. **Indépendance :** pendant le fonctionnement, la voix de Wakil est fabriquée sur le PC
    du serveur vocal, sans aucun service de synthèse extérieur.
-2. **Une voix tunisienne à nous :** fabriquée à partir des enregistrements d'une personne
-   de l'équipe. Elle appartient à l'entreprise.
+2. **Une voix tunisienne à nous :** fabriquée à partir des enregistrements d'une femme de
+   l'équipe. Elle appartient à l'entreprise.
 3. **La darija :** Wakil répond en darija tunisienne quand le client parle darija, et en
    français sinon.
 4. **Partout :** la même voix sert partout où Wakil parle : les appels WhatsApp, le bouton
@@ -96,10 +96,10 @@ Une fois la clé corrigée, Wakil a parlé, mais en français et grâce à Eleve
   - il garde les voix chargées en mémoire : aucun démarrage par phrase.
 - **La voix française d'attente :**
   - une voix gratuite dont les données permettent l'usage commercial ;
-  - choix par défaut : `fr_FR-siwis-medium` (voix de femme, données CC-BY 4.0) ;
+  - `fr_FR-siwis-medium` : une voix de femme, comme la voix tunisienne, avec des données
+    sous CC-BY 4.0 ;
   - l'attribution demandée par la licence est ajoutée à une page du site (crédits ou
-    `/confidentialite`) ;
-  - le genre de cette voix suit celui du locuteur tunisien (voir la question 1).
+    `/confidentialite`).
 - **Comment le Worker obtient la voix :**
   - **appels WhatsApp :** le Worker envoie *le texte* sur le WebSocket de l'appel ; le PC le
     synthétise et le joue directement, sans aller-retour du son ;
@@ -156,8 +156,9 @@ Une fois la clé corrigée, Wakil a parlé, mais en français et grâce à Eleve
 - **Le notebook :** prêt dans le dépôt (Kaggle par défaut, Colab possible). Il :
   - télécharge l'archive (avec le lien de la phase 2) ;
   - la prépare ;
-  - affine le modèle à partir d'un *checkpoint* Piper dont les données permettent l'usage
-    commercial, en notant l'attribution ;
+  - affine le modèle à partir d'un *checkpoint* Piper de voix de femme dont les données
+    permettent l'usage commercial (par exemple `fr_FR-siwis-medium`, ou le modèle de base
+    hifi_tts_92 dont il est issu, tous deux sous CC-BY 4.0), en notant l'attribution ;
   - génère des exemples d'écoute pendant l'entraînement ;
   - exporte `wakil-tn.onnx` et `wakil-tn.onnx.json`.
 - **Un premier essai à environ 300 prises** (20 à 30 minutes de voix) valide toute la chaîne,
@@ -180,6 +181,10 @@ Une fois la clé corrigée, Wakil a parlé, mais en français et grâce à Eleve
     aucun mot en lettres latines.
 - **L'accueil au téléphone :** en darija pour les entreprises « tn », en français pour les
   autres (`src/call/greeting.ts`).
+- **Wakil parle d'elle-même au féminin,** pour coller à la voix : « l'assistante de… »,
+  « المساعدة متاع… », « متأكّدة », « ravie ». C'est vrai partout où elle s'exprime, à l'écrit
+  comme à l'oral. Le nom de l'assistante reste le réglage `assistantName` de chaque
+  entreprise. *(Choix proposé.)*
 - **Le choix de la voix :** selon l'écriture du texte à dire. Lettres arabes → voix
   tunisienne ; lettres latines → voix française.
 - **Le texte inconnu :** un texte en lettres latines qui n'est pas du français (de l'anglais,
@@ -219,9 +224,19 @@ Une fois la clé corrigée, Wakil a parlé, mais en français et grâce à Eleve
 - **Phase 4 :** un client qui parle darija reçoit des réponses en darija, à l'écrit comme au
   téléphone.
 
-## Questions pour le patron
+### Plus tard, si le patron le veut — La même voix en français
 
-1. Qui enregistre la voix : un homme ou une femme ?
-2. Pour les clients qui parlent français : Wakil garde-t-il la même voix (il faut enregistrer
-   aussi quelques centaines de phrases en français), ou utilise-t-il une voix française
-   gratuite du même genre ?
+- **L'enregistrement :** la même femme lit environ 300 phrases en français.
+- **Le modèle :** on fabrique un modèle français de sa voix, sur le même principe que la
+  phase 3.
+- **Le résultat :** Wakil garde la même voix quand le client passe du tunisien au français.
+- **D'ici là :** la voix française gratuite (`fr_FR-siwis-medium`) sert.
+
+## Réponses du patron
+
+1. **Qui enregistre :** une femme.
+2. **Les clients qui parlent français :** pas de réponse explicite. On retient la proposition
+   faite :
+   - d'abord la voix française gratuite, de femme ;
+   - plus tard, en option, les phrases françaises enregistrées par la même femme (la section
+     « Plus tard » ci-dessus). *(Choix proposé.)*
