@@ -3,7 +3,7 @@ import type { Env } from "../src/types";
 import { parseTenantInput } from "../src/companies";
 import { buildSystemPrompt } from "../src/prompt";
 import type { Tenant } from "../src/types";
-import { handleVoice, NOT_HEARD_REPLY, speakable, VOICE_PREFIX, type VoiceDeps } from "../src/voice";
+import { handleVoice, NOT_HEARD_REPLY, speakable, VOICE_PREFIX, whatsappVoice, type VoiceDeps } from "../src/voice";
 
 const SITE = "https://yassine1158.github.io";
 const SESSION = "abcdefgh12345678abcd";
@@ -115,6 +115,17 @@ describe("POST /voice", () => {
     expect((await call(post(SITE, new Uint8Array(2_000_001)), env, deps)).status).toBe(413);
     expect((await call(post(), setup({ limited: true }).env, deps)).status).toBe(429);
     expect(chats).toHaveLength(0);
+  });
+});
+
+describe("réponses vocales sur WhatsApp : la voix du PC", () => {
+  it("envoie la réponse vocale WhatsApp en note vocale OGG, avec un texte facile à dire", async () => {
+    const asked: unknown[] = [];
+    const make = whatsappVoice({ command: async (c: unknown) => (asked.push(c), { audio: "T2dnUw==" }) });
+    expect(await make("Livraison demain 🚚 https://x.example")).toEqual({ bytes: new Uint8Array([79, 103, 103, 83]), mimeType: "audio/ogg" });
+    expect(asked).toEqual([{ type: "speak", text: "Livraison demain.", format: "ogg" }]);
+    expect(await make("👍")).toBeNull();
+    expect(asked).toHaveLength(1);
   });
 });
 

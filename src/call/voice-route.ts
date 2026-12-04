@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "../encoding";
 import type { Env } from "../types";
+import { voiceBridge } from "./bridge";
 
 /** Identifiant d'appel de Meta (wacid.…) ou provisoire (out-…). */
 const CALL_ID_RE = /^[A-Za-z0-9._=+\/-]{3,300}$/;
@@ -21,7 +22,7 @@ const upgradeRequired = () => new Response("WebSocket attendu", { status: 426, h
 export async function handleBridgeSocket(request: Request, env: Env): Promise<Response> {
   if (!isUpgrade(request)) return upgradeRequired();
   if (!bridgeAuthorized(request, env)) return new Response("unauthorized", { status: 401 });
-  return env.VOICE_BRIDGE.get(env.VOICE_BRIDGE.idFromName("bridge")).fetch(request);
+  return voiceBridge(env).fetch(request);
 }
 
 /**

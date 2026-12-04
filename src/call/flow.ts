@@ -1,6 +1,7 @@
 import { tenantById, tenantByPhoneNumberId, whatsappTokenFor } from "../registry";
 import type { Env, Tenant } from "../types";
 import { WhatsAppError } from "../whatsapp";
+import { voiceBridge } from "./bridge";
 import type { CallRoom, VoiceBridgeDO } from "./bridge-do";
 import { WhatsAppCalls, type CallEvent, type CallStatusUpdate, type PermissionReply } from "./whatsapp-calls";
 
@@ -29,7 +30,7 @@ export function callFlowDeps(env: Env): CallFlowDeps {
     tenantByPhoneNumberId: (pnid) => tenantByPhoneNumberId(env, pnid),
     tenantById: (id) => tenantById(env, id),
     calls: async (tenant, pnid) => new WhatsAppCalls(await whatsappTokenFor(env, tenant), pnid, env.GRAPH_API_VERSION),
-    bridge: env.VOICE_BRIDGE.get(env.VOICE_BRIDGE.idFromName("bridge")),
+    bridge: voiceBridge(env),
     now: Date.now,
     log: (message, err) => console.error(message, err ?? ""),
   };

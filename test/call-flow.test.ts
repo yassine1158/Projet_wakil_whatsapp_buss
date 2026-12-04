@@ -38,7 +38,7 @@ function setup(options: { connected?: boolean; permission?: CallPermission; answ
     bridge: {
       connected: async () => options.connected ?? true,
       command: async (c: BridgeCommand) => {
-        log.push(`bridge ${c.type} ${c.callId}${"as" in c ? ` ${c.as}` : ""}${"local" in c && c.local ? ` ${c.local}` : ""}`);
+        log.push(`bridge ${c.type} ${"callId" in c ? c.callId : ""}${"as" in c ? ` ${c.as}` : ""}${"local" in c && c.local ? ` ${c.local}` : ""}`);
         if (c.type === "hangup" && c.reason) reasons.push(c.reason);
         if (c.type === "answer") {
           if (options.answerFails) throw new Error("pas de réponse");

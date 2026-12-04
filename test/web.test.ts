@@ -7,6 +7,8 @@ const SESSION = "abcdefgh12345678abcd";
 
 function fakeEnv(limited = false) {
   const calls: { name: string; args: unknown[] }[] = [];
+  /** Le serveur vocal du PC : pas relié, sauf si un test le dit. */
+  const bridge = { connected: async (): Promise<boolean> => false };
   const env = {
     CONVERSATIONS: {
       idFromName: (name: string) => name,
@@ -19,8 +21,9 @@ function fakeEnv(limited = false) {
     },
     CHAT_LIMITER: { limit: async () => ({ success: !limited }) },
     INBOX: { idFromName: (n: string) => n, get: () => ({ listTenants: async () => [] }) },
+    VOICE_BRIDGE: { idFromName: (n: string) => n, get: () => bridge },
   } as unknown as Env;
-  return { env, calls };
+  return { env, calls, bridge };
 }
 
 const post = (body: unknown, origin: string | null = SITE) =>
@@ -92,12 +95,20 @@ describe("GET /chat/config et pré-vérification CORS", () => {
     expect((await call(req("https://pirate.example"), env)).status).toBe(403);
   });
 
-  it("propose l'appel en direct seulement avec la voix ElevenLabs", async () => {
-    const { env } = fakeEnv();
-    const req = () => new Request("https://wakil.example/chat/config?tenant=sicar", { headers: { origin: SITE } });
-    expect(((await (await call(req(), env)).json()) as any).call).toBe(false);
-    env.ELEVENLABS_API_KEY = "cle";
-    expect(((await (await call(req(), env)).json()) as any).call).toBe(true);
+  it("propose l'appel en direct seulement quand le serveur vocal du PC est relié", async () => {
+    const { env, bridge } = fakeEnv();
+    const config = async () => {
+      const res = await call(new Request("https://wakil.example/chat/config?tenant=sicar", { headers: { origin: SITE } }), env);
+      return { status: res.status, call: ((await res.json()) as any).call };
+    };
+    bridge.connected = async () => true;
+    expect(await config()).toEqual({ status: 200, call: true });
+    bridge.connected = async () => false;
+    expect(await config()).toEqual({ status: 200, call: false });
+    bridge.connected = async () => {
+      throw new Error("Durable Object injoignable");
+    };
+    expect(await config()).toEqual({ status: 200, call: false });
   });
 
   it("répond au preflight pour un site connu", async () => {

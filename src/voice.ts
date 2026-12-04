@@ -4,7 +4,7 @@ import type { VoiceMaker } from "./engine";
 import { webConversation } from "./names";
 import { isKnownWebOrigin, tenantById } from "./registry";
 import { workersAiTranscriber, type Transcriber } from "./transcribe";
-import { speakerFor, type Speaker } from "./speech";
+import { bridgeSpeaker, speakerFor, type Speaker, type SpeechBridge } from "./speech";
 import type { Env, Tenant } from "./types";
 import { allowed, cors } from "./web";
 
@@ -48,17 +48,16 @@ export function speakable(text: string): string {
   return out;
 }
 
-export { TTS_MODEL, workersAiSpeaker, type Speaker } from "./speech";
-
 /**
- * Réponse vocale envoyée sur WhatsApp : le texte rendu facile à dire, lu par la voix de Wakil
- * (ElevenLabs si la clé est là, sinon Workers AI), en MP3.
+ * Réponse vocale envoyée sur WhatsApp : le texte rendu facile à dire, lu par la voix du PC,
+ * en note vocale (OGG/Opus).
  */
-export function whatsappVoice(speak: Speaker): VoiceMaker {
+export function whatsappVoice(bridge: SpeechBridge): VoiceMaker {
+  const speak = bridgeSpeaker(bridge, "ogg");
   return async (text) => {
     const said = speakable(text);
     const audio = said ? await speak(said) : null;
-    return audio ? { bytes: base64ToBytes(audio), mimeType: "audio/mpeg" } : null;
+    return audio ? { bytes: base64ToBytes(audio), mimeType: "audio/ogg" } : null;
   };
 }
 
