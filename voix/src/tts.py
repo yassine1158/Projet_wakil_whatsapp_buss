@@ -38,6 +38,9 @@ def main():
     for spec in args.voice:
         name, _, path = spec.partition("=")
         voices[name] = PiperVoice.load(path)
+        # Une vraie phrase avant « prêt » : le chargement seul ne prouve pas que la voix parle
+        # (espeak-ng ne démarre qu'à la première phrase), et le premier client n'attend pas ce démarrage.
+        speak(voices[name], "Bonjour.")
     send({"ready": True, "voices": sorted(voices)})
 
     # Lu en octets : sous Windows, sys.stdin décoderait le tube en cp1252 et abîmerait les accents.

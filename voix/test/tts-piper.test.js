@@ -1,5 +1,7 @@
 // La vraie voix du PC (Piper et fr_FR-siwis-medium). Sautés tant que « node src/preparer.js » ne les a pas installés.
 import { existsSync } from "node:fs";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -39,6 +41,26 @@ describe("la vraie voix du PC (Piper)", { skip: installed ? false : "Piper ou la
       voice.stop();
       if (before === undefined) delete process.env.PYTHONIOENCODING;
       else process.env.PYTHONIOENCODING = before;
+    }
+  });
+
+  it("refuse de démarrer quand la voix se charge mais ne sait pas parler", { timeout: 60000 }, async () => {
+    // espeak-ng ne démarre qu'à la première phrase : sans essai avant « prêt », le serveur annoncerait
+    // « Voix du PC prête » et décrocherait des appels muets. Ici, la voix espeak demandée n'existe pas.
+    const dir = await mkdtemp(join(tmpdir(), "voix-muette-"));
+    let voice;
+    try {
+      const model = join(MODELS_DIR, FRENCH_VOICE.model);
+      await copyFile(model, join(dir, "muette.onnx"));
+      const config = JSON.parse(await readFile(`${model}.json`, "utf8"));
+      config.espeak.voice = "zz-inexistante";
+      await writeFile(join(dir, "muette.onnx.json"), JSON.stringify(config));
+      const [python, script] = defaultTtsCommand();
+      voice = new LocalVoice({ command: [python, script, "--voice", `fr=${join(dir, "muette.onnx")}`], log: () => {} });
+      await assert.rejects(voice.start(), /zz-inexistante/);
+    } finally {
+      voice?.stop();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });
