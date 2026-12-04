@@ -1,6 +1,6 @@
 import wrtc from "@roamhq/wrtc";
 import WebSocket from "ws";
-import { decodeMp3, Downsampler, level, Player, RTC_RATE, toMono } from "./audio.js";
+import { decodeMp3, Downsampler, level, Player, resample, RTC_RATE, toMono } from "./audio.js";
 
 const { RTCPeerConnection, nonstandard } = wrtc;
 const { RTCAudioSink, RTCAudioSource } = nonstandard;
@@ -17,21 +17,24 @@ const DISCONNECT_GRACE_MS = 10_000;
 
 /**
  * Un appel WhatsApp : la connexion WebRTC avec WhatsApp d'un côté, le WebSocket avec Wakil de l'autre.
- * Le son du client part vers Wakil en PCM 16 kHz ; les réponses de Wakil (MP3) sont décodées et jouées dans l'appel.
+ * Le son du client part vers Wakil en PCM 16 kHz. Wakil envoie le texte de ses phrases, que la voix du PC dit dans l'appel
+ * (ou, à l'ancienne, des MP3 décodés puis joués).
  */
 export class PhoneCall {
   /**
    * @param {{ id: string, config: { workerWs: string, secret: string, iceServers: { urls: string }[] },
    *   room: { tenant: string, pnid: string, customer: string, direction: "in" | "out" } | null,
    *   log: (message: string, err?: unknown) => void,
+   *   voice: { synthesize: (text: string) => Promise<{ samples: Int16Array, sampleRate: number }> },
    *   onEnded: (call: PhoneCall, reason: string, notify: boolean) => void }} options
    */
-  constructor({ id, config, room, log, onEnded }) {
+  constructor({ id, config, room, log, voice, onEnded }) {
     this.id = id;
     this.metaId = null;
     this.config = config;
     this.room = room;
     this.log = log;
+    this.voice = voice;
     this.onEnded = onEnded;
     this.pc = new RTCPeerConnection({ iceServers: config.iceServers });
     this.source = new RTCAudioSource();
@@ -45,6 +48,8 @@ export class PhoneCall {
     this.backlog = [];
     this.loud = 0;
     this.muted = false;
+    /** Nombre de coupures de parole : une phrase arrivée avant la dernière coupure n'est plus dite. */
+    this.cuts = 0;
     this.started = false;
     this.ended = false;
     this.chain = Promise.resolve();
@@ -148,7 +153,8 @@ export class PhoneCall {
   interrupt() {
     this.player.clear();
     this.loud = 0;
-    this.muted = true; // les phrases déjà en route sont ignorées jusqu'au prochain état envoyé par Wakil
+    this.muted = true; // les phrases encore en route sont ignorées jusqu'au prochain état envoyé par Wakil…
+    this.cuts++; // …et celles qui attendent leur tour ne seront pas dites
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: "interrupt" }));
       for (const chunk of this.backlog) this.sendAudio(chunk);
@@ -158,15 +164,32 @@ export class PhoneCall {
 
   onWakil(message) {
     if (message.type === "state") this.muted = false;
-    else if (message.type === "audio" && typeof message.data === "string") {
-      this.chain = this.chain
-        .then(async () => {
-          if (this.muted || this.ended) return;
-          const pcm = await decodeMp3(Buffer.from(message.data, "base64"));
-          if (!this.muted && !this.ended) this.player.enqueue(pcm);
-        })
-        .catch((err) => this.log(`Appel ${this.callId} : son illisible`, err));
-    } else if (message.type === "end") this.endAfterDrain(message.reason || "fin");
+    else if (message.type === "say" && typeof message.text === "string") this.play(() => this.speak(message.text), "voix du PC indisponible");
+    else if (message.type === "audio" && typeof message.data === "string") this.play(() => decodeMp3(Buffer.from(message.data, "base64")), "son illisible");
+    else if (message.type === "end") this.endAfterDrain(message.reason || "fin");
+  }
+
+  /** La voix du PC dit une phrase, au débit de l'appel. */
+  async speak(text) {
+    const { samples, sampleRate } = await this.voice.synthesize(text);
+    return resample(samples, sampleRate, RTC_RATE);
+  }
+
+  /**
+   * Joue un son de Wakil à la suite des précédents. Rien n'est joué si le client a coupé la parole depuis son arrivée,
+   * ni avant ni après sa fabrication : même si le tour suivant a déjà commencé quand la voix du PC le rend (moteur lent ou bloqué).
+   */
+  play(make, failure) {
+    if (this.muted || this.ended) return;
+    const cuts = this.cuts;
+    const wanted = () => !this.ended && this.cuts === cuts;
+    this.chain = this.chain
+      .then(async () => {
+        if (!wanted()) return;
+        const pcm = await make();
+        if (wanted()) this.player.enqueue(pcm);
+      })
+      .catch((err) => this.log(`Appel ${this.callId} : ${failure}`, err));
   }
 
   /** Laisse finir la dernière phrase de Wakil, puis raccroche. */

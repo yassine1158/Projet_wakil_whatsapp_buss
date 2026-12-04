@@ -1,3 +1,4 @@
+import { encodeAudio } from "./audio.js";
 import { PhoneCall } from "./call.js";
 
 /** Les appels en cours, et les ordres du Worker (voir src/call/bridge-do.ts côté Wakil). */
@@ -6,11 +7,13 @@ export class CallManager {
    * @param {{ workerWs: string, secret: string, iceServers: { urls: string }[] }} config
    * @param {(message: string, err?: unknown) => void} log
    * @param {(event: object) => void} sendEvent
+   * @param {{ synthesize: (text: string) => Promise<{ samples: Int16Array, sampleRate: number }> }} voice la voix du PC (src/tts.js)
    */
-  constructor(config, log, sendEvent) {
+  constructor(config, log, sendEvent, voice) {
     this.config = config;
     this.log = log;
     this.sendEvent = sendEvent;
+    this.voice = voice;
     this.calls = new Map();
     /** Identifiant Meta → identifiant provisoire (appels sortants). */
     this.aliases = new Map();
@@ -59,6 +62,12 @@ export class CallManager {
         await call.remote(command.sdp);
         return {};
       }
+      case "speak": {
+        // Une note vocale WhatsApp (OGG) ou une réponse parlée du site (MP3).
+        const { samples, sampleRate } = await this.voice.synthesize(command.text);
+        if (!samples.length) return {};
+        return { audio: (await encodeAudio(samples, sampleRate, command.format)).toString("base64") };
+      }
       case "hangup": {
         if (command.reason) this.log(`Appel ${command.callId} : ${command.reason}`);
         this.find(command.callId)?.hangup();
@@ -71,7 +80,7 @@ export class CallManager {
 
   create(id, room) {
     this.calls.get(id)?.hangup();
-    const call = new PhoneCall({ id, config: this.config, room, log: this.log, onEnded: (c, reason, notify) => this.ended(c, reason, notify) });
+    const call = new PhoneCall({ id, config: this.config, room, log: this.log, voice: this.voice, onEnded: (c, reason, notify) => this.ended(c, reason, notify) });
     this.calls.set(id, call);
     this.log(`Appel ${id} : ${room?.direction === "out" ? "sortant" : "entrant"}`);
     return call;
