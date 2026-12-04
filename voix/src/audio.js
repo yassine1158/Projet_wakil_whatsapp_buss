@@ -60,24 +60,52 @@ export class Downsampler {
   }
 }
 
-/** MP3 (les réponses de Wakil) → PCM 16 bits mono 48 kHz, par ffmpeg. */
-export function decodeMp3(mp3, rate = RTC_RATE) {
+/** Passe `input` dans ffmpeg et rend ce qui en sort. */
+function ffmpeg(args, input) {
   return new Promise((resolve, reject) => {
-    const ff = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "1", "-ar", String(rate), "pipe:1"]);
+    const ff = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", ...args]);
     const parts = [];
     let err = "";
     ff.stdout.on("data", (d) => parts.push(d));
     ff.stderr.on("data", (d) => (err += d));
     ff.on("error", reject);
-    ff.on("close", (code) => {
-      if (code !== 0) return reject(new Error(`ffmpeg ${code} : ${err.trim()}`));
-      const buf = Buffer.concat(parts);
-      const even = buf.length - (buf.length % 2);
-      resolve(new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + even)));
-    });
+    ff.on("close", (code) => (code === 0 ? resolve(Buffer.concat(parts)) : reject(new Error(`ffmpeg ${code} : ${err.trim()}`))));
     ff.stdin.on("error", () => {});
-    ff.stdin.end(mp3);
+    ff.stdin.end(input);
   });
+}
+
+/** MP3 (les réponses de Wakil), ou tout autre son → PCM 16 bits mono 48 kHz, par ffmpeg. */
+export async function decodeMp3(mp3, rate = RTC_RATE) {
+  const buf = await ffmpeg(["-i", "pipe:0", "-f", "s16le", "-ac", "1", "-ar", String(rate), "pipe:1"], mp3);
+  const even = buf.length - (buf.length % 2);
+  return new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + even));
+}
+
+const ENCODERS = {
+  mp3: ["-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3"],
+  // Opus n'accepte pas 22 050 Hz : ffmpeg passe la voix à 48 kHz.
+  ogg: ["-c:a", "libopus", "-b:a", "32k", "-ar", "48000", "-f", "ogg"],
+};
+
+/** La voix du PC (PCM 16 bits mono) → MP3 pour le site, ou OGG/Opus pour une note vocale WhatsApp. */
+export function encodeAudio(samples, sampleRate, format) {
+  const pcm = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+  return ffmpeg(["-f", "s16le", "-ar", String(sampleRate), "-ac", "1", "-i", "pipe:0", ...ENCODERS[format], "pipe:1"], pcm);
+}
+
+/** Change le débit d'un son, par interpolation linéaire (suffisant pour la voix) : la voix du PC (22 050 Hz) → l'appel (48 kHz). */
+export function resample(samples, fromRate, toRate) {
+  if (fromRate === toRate) return samples;
+  const out = new Int16Array(Math.round((samples.length * toRate) / fromRate));
+  const step = fromRate / toRate;
+  const last = samples.length - 1;
+  for (let i = 0; i < out.length; i++) {
+    const x = i * step;
+    const j = Math.floor(x);
+    out[i] = j >= last ? samples[last] : Math.round(samples[j] + (samples[j + 1] - samples[j]) * (x - j));
+  }
+  return out;
 }
 
 /**
