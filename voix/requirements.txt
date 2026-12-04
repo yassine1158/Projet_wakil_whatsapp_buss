@@ -1,0 +1,2 @@
+# Le moteur de voix du PC, installé dans voix/.venv par « node src/preparer.js » (et par le Dockerfile).
+piper-tts==1.9.0
