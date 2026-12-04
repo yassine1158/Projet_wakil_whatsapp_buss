@@ -177,7 +177,7 @@ Le son d'un appel WhatsApp passe en WebRTC, ce que Cloudflare ne sait pas recevo
 WhatsApp ──(webhook « calls » : offre SDP)──► Worker ──(ordre)──► serveur vocal ──► réponse SDP
 Worker ──(pre_accept, accept)──► Meta ; le son passe entre WhatsApp et le serveur vocal (WebRTC, Opus)
 serveur vocal ──(PCM 16 kHz, WebSocket /voice/ws)──► CallDO ──► même conversation que le fil WhatsApp
-◄── réponses de Wakil (MP3) jouées dans l'appel ; le client peut couper la parole
+◄── texte des réponses de Wakil, dit par la voix du serveur vocal ; le client peut couper la parole
 ```
 
 - **Appel reçu :** décroché en moins d'une seconde. Si le serveur vocal n'est pas en ligne, l'appel est refusé proprement (le client ne reste pas à attendre).

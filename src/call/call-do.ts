@@ -70,7 +70,8 @@ export class CallDO extends DurableObject<Env> {
         now: Date.now,
         log: (message, err) => console.error(message, err ?? ""),
       },
-      phone ? { greeting: phoneGreeting(tenant.assistantName, tenant.businessName, direction) } : {},
+      // Au téléphone, le serveur vocal dit les phrases lui-même ; le bouton « Appeler » du site reçoit du MP3.
+      phone ? { greeting: phoneGreeting(tenant.assistantName, tenant.businessName, direction), localVoice: true } : {},
     );
     const timer = setTimeout(() => call.end("time"), MAX_CALL_MS);
 

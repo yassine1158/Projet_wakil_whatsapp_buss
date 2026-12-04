@@ -28,7 +28,7 @@ export async function handleBridgeSocket(request: Request, env: Env): Promise<Re
 /**
  * GET /voice/ws?call=…&tenant=…&pnid=…&customer=…&direction=in|out (WebSocket) : le son d'un appel
  * WhatsApp, envoyé par le serveur vocal. Même échange que le bouton « Appeler » du site
- * (PCM 16 bits 16 kHz vers Wakil, réponses en JSON et MP3 vers le serveur vocal).
+ * (PCM 16 bits 16 kHz vers Wakil ; vers le serveur vocal, des messages JSON, dont le texte des phrases que sa voix dit).
  */
 export async function handleVoiceSocket(request: Request, env: Env, url: URL): Promise<Response> {
   if (!isUpgrade(request)) return upgradeRequired();
