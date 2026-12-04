@@ -3,12 +3,16 @@
 Décroche les appels WhatsApp de Wakil et relie leur son à Wakil (le Worker). Voir la section « Appels WhatsApp » du README principal.
 
 - `src/server.js` : démarrage (`node src/server.js`), avec les réglages de l'environnement ou du fichier `.env`.
-- `src/control.js` : liaison permanente avec le Worker (`/voice/bridge`), qui envoie ses ordres : `answer`, `start`, `offer`, `bind`, `remote`, `hangup`.
-- `src/call.js` : un appel. WebRTC avec WhatsApp (Opus, 48 kHz) d'un côté, WebSocket avec Wakil (`/voice/ws`, PCM 16 kHz, réponses en MP3) de l'autre. Le client peut couper la parole à Wakil.
-- `src/audio.js` : changement de débit, décodage MP3 (ffmpeg), lecture au rythme réel.
+- `src/control.js` : liaison permanente avec le Worker (`/voice/bridge`), qui envoie ses ordres : `answer`, `start`, `offer`, `bind`, `remote`, `hangup`, et `speak` (une note vocale WhatsApp ou une réponse parlée du site, fabriquée par la voix du PC).
+- `src/call.js` : un appel. WebRTC avec WhatsApp (Opus, 48 kHz) d'un côté, WebSocket avec Wakil (`/voice/ws`, PCM 16 kHz, texte des phrases à dire) de l'autre. Le client peut couper la parole à Wakil.
+- `src/tts.py`, `src/tts.js` : la voix du PC. Le moteur Piper tourne dans un processus Python gardé en mémoire ; il est relancé s'il plante ou se bloque.
+- `src/installation.js` : où vivent Python (`.venv`) et la voix française (`modeles`), et le téléchargement vérifié de la voix.
+- `src/audio.js` : changement de débit, encodage et décodage MP3 ou OGG (ffmpeg), lecture au rythme réel.
 - `src/config.js`, `src/preparer.js` : les réglages, et leur préparation sur un PC.
 
-Réglages (fichier `.env`, voir `.env.example`) : `WORKER_URL`, `BRIDGE_SECRET`, et facultativement `STUN_URLS`.
+Réglages (fichier `.env`, voir `.env.example`) : `WORKER_URL`, `BRIDGE_SECRET`, et facultativement `STUN_URLS` et `TTS_COMMAND`.
+
+La voix est une voix de femme française, `fr_FR-siwis-medium` (Piper, sous licence GPL-3.0). Elle tourne sur le PC ou le serveur : aucun service payant, aucune clé.
 
 ## Sur un PC (gratuit, pour essayer)
 
@@ -20,21 +24,24 @@ Windows (PowerShell) :
 winget install -e --id OpenJS.NodeJS.LTS
 winget install -e --id Git.Git
 winget install -e --id Gyan.FFmpeg
+winget install -e --id Python.Python.3.12
 # fermer et rouvrir PowerShell, puis :
 git clone https://github.com/yassine1158/Projet_wakil_whatsapp_buss.git wakil
 cd wakil\voix
 npm.cmd ci
-node src/preparer.js   # crée .env avec un secret tout neuf, copié pour GitHub (BRIDGE_SECRET)
-node src/server.js     # « Relié à Wakil » : c'est prêt
+node src/preparer.js   # installe la voix du PC et l'essaie, puis crée .env avec un secret tout neuf, copié pour GitHub (BRIDGE_SECRET)
+node src/server.js     # « Voix du PC prête », puis « Relié à Wakil » : c'est prêt
 ```
 
-`npm.cmd` plutôt que `npm` : PowerShell bloque souvent le script `npm.ps1`. Si Windows demande d'autoriser Node.js sur le réseau, acceptez. Mise à jour : `git pull`, puis `npm.cmd ci`.
+`npm.cmd` plutôt que `npm` : PowerShell bloque souvent le script `npm.ps1`. Si Windows demande d'autoriser Node.js sur le réseau, acceptez.
+
+Mise à jour : `git pull`, `npm.cmd ci`, puis `node src/preparer.js` (il ne retélécharge que ce qui manque). Sans cela, le serveur vocal refuse de démarrer et dit quoi faire.
 
 ## Sur un serveur (VPS)
 
 ```
 npm ci && npm test   # appel de bout en bout avec un faux WhatsApp et un faux Wakil (ffmpeg nécessaire)
-docker compose up -d --build
+docker compose up -d --build   # l'image installe aussi Python, Piper et la voix française
 ```
 
 Installé automatiquement par le workflow « Serveur vocal » (`.github/workflows/voix.yml`) dès que `VPS_HOST` est rangé dans GitHub. Un seul serveur vocal à la fois : arrêtez celui du PC quand le VPS prend le relais.
