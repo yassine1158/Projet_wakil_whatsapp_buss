@@ -45,6 +45,12 @@ describe("règles des appels WhatsApp dans le prompt", () => {
   it("le chat du site garde la même règle des appels", () => {
     expect(buildSystemPrompt(tenant, catalog, "web")).toContain("ne te présente pas une deuxième fois. Un message qui commence par [Appel vocal]");
   });
+
+  it("fait répondre en français à l'oral, sur les deux canaux : la voix de Wakil ne parle que français", () => {
+    for (const channel of ["whatsapp", "web"] as const) {
+      expect(buildSystemPrompt(tenant, catalog, channel)).toContain("réponds toujours en français, même si le client parle darija ou une autre langue");
+    }
+  });
 });
 
 describe("accès du serveur vocal", () => {

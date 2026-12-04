@@ -102,6 +102,11 @@ describe("speechChunks", () => {
   it("rend une liste vide pour un texte vide", () => {
     expect(speechChunks("  👍 ")).toEqual([]);
   });
+
+  it("laisse de côté les phrases en lettres arabes, que la voix française épellerait", () => {
+    expect(speechChunks("مرحبا بيك! Le sac coûte 25 dinars. شنوة تحب؟")).toEqual(["Le sac coûte 25 dinars."]);
+    expect(speechChunks("مرحبا بيك، شنوة تحب؟")).toEqual([]);
+  });
 });
 
 function session(overrides: Partial<CallDeps> = {}, options = {}) {

@@ -16,6 +16,7 @@ export const NOT_HEARD_REPLY = "Je n'ai pas bien entendu. Pouvez-vous répéter,
 /** Au-delà, la lecture serait trop longue pour un appel : le texte complet reste affiché. */
 const MAX_SPOKEN = 600;
 const SESSION_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const ARABIC_LETTER = /\p{Script=Arabic}/u;
 
 /** Transforme une réponse écrite en texte facile à dire : sans émoji, liens ni mise en forme. */
 export function speakable(text: string): string {
@@ -41,6 +42,13 @@ export function speakable(text: string): string {
     .replace(/\s+([.,])/g, "$1")
     .replace(/\s{2,}/g, " ")
     .trim();
+  // La voix du PC ne parle que français : une phrase en lettres arabes serait épelée lettre par lettre.
+  if (ARABIC_LETTER.test(out)) {
+    out = out
+      .split(/(?<=[.!?…؟])\s+/)
+      .filter((sentence) => !ARABIC_LETTER.test(sentence))
+      .join(" ");
+  }
   if (out.length > MAX_SPOKEN) {
     const cut = out.slice(0, MAX_SPOKEN);
     out = cut.slice(0, Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? ")) + 1) || cut;
@@ -127,8 +135,10 @@ export async function handleVoice(request: Request, env: Env, url: URL, deps: Vo
   }
 
   const speak = async (text: string) => {
+    const said = speakable(text);
+    if (!said) return null;
     try {
-      return await deps.speak(speakable(text));
+      return await deps.speak(said);
     } catch (err) {
       console.error("Synthèse vocale échouée", err);
       return null;
