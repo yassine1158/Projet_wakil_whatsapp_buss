@@ -1,4 +1,4 @@
-// Réglages du serveur vocal : lecture de voix/.env (y compris écrit sous Windows) et préparation sur un PC.
+// Réglages du serveur vocal : lecture de voix/.env (y compris écrit sous Windows), préparation sur un PC, et moteur de voix.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,14 +16,33 @@ const file = (content) => {
 };
 
 describe("loadConfig", () => {
+  const env = { WORKER_URL: "https://w.exemple", BRIDGE_SECRET: "s" };
+
   it("passe l'adresse du Worker en WebSocket et lit les serveurs STUN", () => {
-    const config = loadConfig({ WORKER_URL: " https://wakil.exemple.workers.dev/ ", BRIDGE_SECRET: " s3cret ", STUN_URLS: "stun:a:3478, stun:b:19302" });
-    assert.deepEqual(config, { workerWs: "wss://wakil.exemple.workers.dev", secret: "s3cret", iceServers: [{ urls: "stun:a:3478" }, { urls: "stun:b:19302" }] });
+    const { workerWs, secret, iceServers } = loadConfig({ WORKER_URL: " https://wakil.exemple.workers.dev/ ", BRIDGE_SECRET: " s3cret ", STUN_URLS: "stun:a:3478, stun:b:19302" });
+    assert.deepEqual({ workerWs, secret, iceServers }, { workerWs: "wss://wakil.exemple.workers.dev", secret: "s3cret", iceServers: [{ urls: "stun:a:3478" }, { urls: "stun:b:19302" }] });
   });
 
   it("refuse des réglages manquants", () => {
     assert.throws(() => loadConfig({ BRIDGE_SECRET: "x" }), /WORKER_URL manquant/);
     assert.throws(() => loadConfig({ WORKER_URL: "https://w.exemple" }), /BRIDGE_SECRET manquant/);
+  });
+
+  it("fait parler le PC avec le Python et la voix installés par le préparateur", () => {
+    const tts = loadConfig(env, "win32").tts;
+    assert.match(tts[0], /[\\/]\.venv[\\/]Scripts[\\/]python\.exe$/);
+    assert.match(tts[1], /[\\/]src[\\/]tts\.py$/);
+    assert.equal(tts[2], "--voice");
+    assert.match(tts[3], /^fr=.*fr_FR-siwis-medium\.onnx$/);
+    assert.match(loadConfig(env, "linux").tts[0], /[\\/]\.venv[\\/]bin[\\/]python$/);
+    assert.deepEqual(loadConfig({ ...env, TTS_COMMAND: " " }, "linux").tts, loadConfig(env, "linux").tts); // ligne vide dans .env
+  });
+
+  it("accepte un autre moteur de voix, et refuse une commande illisible", () => {
+    assert.deepEqual(loadConfig({ ...env, TTS_COMMAND: '["node","moteur.js"]' }).tts, ["node", "moteur.js"]);
+    assert.throws(() => loadConfig({ ...env, TTS_COMMAND: "node moteur.js" }), /TTS_COMMAND/);
+    assert.throws(() => loadConfig({ ...env, TTS_COMMAND: "[]" }), /TTS_COMMAND/);
+    assert.throws(() => loadConfig({ ...env, TTS_COMMAND: '"node"' }), /TTS_COMMAND/);
   });
 });
 

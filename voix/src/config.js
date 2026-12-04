@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { defaultTtsCommand } from "./installation.js";
 
 /** Les réglages du serveur vocal (voix/.env). Avec Docker, compose les passe déjà ; sur un PC, server.js lit ce fichier. */
 export const ENV_FILE = fileURLToPath(new URL("../.env", import.meta.url));
@@ -12,7 +13,7 @@ export const DEFAULT_WORKER_URL = "https://wakil-whatsapp.yassinechaabane72.work
 const EXAMPLE_WORKER_URL = "https://wakil-whatsapp.exemple.workers.dev";
 
 /** Réglages lus dans l'environnement (voir voix/README.md). */
-export function loadConfig(env = process.env) {
+export function loadConfig(env = process.env, platform = process.platform) {
   const worker = (env.WORKER_URL ?? "").trim().replace(/\/+$/, "");
   if (!/^https?:\/\//.test(worker)) throw new Error("WORKER_URL manquant (par exemple https://wakil-whatsapp.exemple.workers.dev)");
   const secret = (env.BRIDGE_SECRET ?? "").trim();
@@ -22,7 +23,21 @@ export function loadConfig(env = process.env) {
     workerWs: worker.replace(/^http/, "ws"),
     secret,
     iceServers: stun.split(",").map((s) => s.trim()).filter(Boolean).map((urls) => ({ urls })),
+    tts: ttsCommand(env.TTS_COMMAND, platform),
   };
+}
+
+/** Le moteur de voix : celui que le préparateur installe, ou TTS_COMMAND (réglage avancé, un tableau JSON). */
+function ttsCommand(raw, platform) {
+  if (!raw?.trim()) return defaultTtsCommand(platform);
+  let command;
+  try {
+    command = JSON.parse(raw);
+  } catch {}
+  if (!Array.isArray(command) || !command.length || !command.every((part) => typeof part === "string" && part)) {
+    throw new Error('TTS_COMMAND illisible : un tableau JSON est attendu, par exemple ["python","src/tts.py","--voice","fr=modeles/voix.onnx"]');
+  }
+  return command;
 }
 
 /** Texte d'un fichier .env, y compris tel que l'écrivent les outils de Windows (marque BOM, UTF-16 de PowerShell). */
