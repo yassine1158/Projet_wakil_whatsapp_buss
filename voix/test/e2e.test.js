@@ -75,7 +75,7 @@ function fakeWhatsApp() {
 }
 
 describe("serveur vocal", () => {
-  let http, wss, control, manager, voice, bridgeSocket, port;
+  let http, wss, control, manager, voice, bridgeSocket, bridgeProtocol, port;
   const results = new Map();
   const events = [];
   const audioSockets = [];
@@ -115,6 +115,7 @@ describe("serveur vocal", () => {
       const url = new URL(req.url, "http://x");
       if (url.pathname === "/voice/bridge") {
         bridgeSocket = ws;
+        bridgeProtocol = url.searchParams.get("protocole");
         ws.on("message", (raw) => {
           const m = JSON.parse(String(raw));
           if (m.type === "result") results.set(m.id, m);
@@ -144,6 +145,11 @@ describe("serveur vocal", () => {
     control.stop();
     wss.close();
     http.close();
+  });
+
+  it("dit à Wakil, en se connectant, qu'il fabrique la voix lui-même (protocole 2)", () => {
+    // Sans cette annonce, Wakil refuse le serveur vocal : un ancien serveur décrocherait des appels muets.
+    assert.equal(bridgeProtocol, "2");
   });
 
   it("décroche un appel entrant, fait entendre Wakil, transmet le client et se laisse couper la parole", { timeout: 30000 }, async () => {

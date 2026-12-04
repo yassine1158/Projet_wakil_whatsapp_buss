@@ -22,7 +22,7 @@ it("démarre et se relie à Wakil avec le secret", { timeout: 15000 }, async () 
   child.stdout.on("data", (d) => (output += d));
   try {
     const [, request] = await connection;
-    assert.equal(request.url, "/voice/bridge");
+    assert.equal(request.url, "/voice/bridge?protocole=2");
     assert.equal(request.headers.authorization, "Bearer s3cret");
     await new Promise((resolve) => setTimeout(resolve, 200));
     assert.match(output, /Voix du PC prête/);

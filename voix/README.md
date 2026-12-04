@@ -35,7 +35,7 @@ node src/server.js     # « Voix du PC prête », puis « Relié à Wakil » : c
 
 `npm.cmd` plutôt que `npm` : PowerShell bloque souvent le script `npm.ps1`. Si Windows demande d'autoriser Node.js sur le réseau, acceptez.
 
-Mise à jour : `git pull`, `npm.cmd ci`, puis `node src/preparer.js` (il ne retélécharge que ce qui manque). Sans cela, le serveur vocal refuse de démarrer et dit quoi faire.
+Mise à jour : `git pull`, `npm.cmd ci`, puis `node src/preparer.js` (il ne retélécharge que ce qui manque). Sans cela, le serveur vocal refuse de démarrer et dit quoi faire. Un serveur vocal trop ancien pour le Wakil en ligne est refusé : la console affiche « Liaison avec Wakil en erreur Unexpected server response: 426 », et en attendant sa mise à jour les appels WhatsApp sont refusés et le bouton « Appeler » du site est caché, plutôt que de décrocher des appels muets.
 
 ## Sur un serveur (VPS)
 

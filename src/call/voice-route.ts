@@ -18,10 +18,21 @@ export function bridgeAuthorized(request: Request, env: Env): boolean {
 const isUpgrade = (request: Request) => request.headers.get("upgrade")?.toLowerCase() === "websocket";
 const upgradeRequired = () => new Response("WebSocket attendu", { status: 426, headers: { upgrade: "websocket" } });
 
-/** GET /voice/bridge (WebSocket) : le serveur vocal se connecte et reçoit ses ordres. */
+/**
+ * Version du dialogue que le serveur vocal annonce en se connectant (?protocole=2).
+ * 2 : la voix est fabriquée par le PC (« say » pendant les appels, ordre « speak »). Un serveur vocal
+ * plus ancien décrocherait des appels muets : il est refusé, et Wakil le compte comme déconnecté
+ * (appels WhatsApp refusés proprement, bouton « Appeler » du site caché) jusqu'à sa mise à jour.
+ */
+export const BRIDGE_PROTOCOL = 2;
+
+/** GET /voice/bridge?protocole=2 (WebSocket) : le serveur vocal se connecte et reçoit ses ordres. */
 export async function handleBridgeSocket(request: Request, env: Env): Promise<Response> {
   if (!isUpgrade(request)) return upgradeRequired();
   if (!bridgeAuthorized(request, env)) return new Response("unauthorized", { status: 401 });
+  if (!(Number(new URL(request.url).searchParams.get("protocole")) >= BRIDGE_PROTOCOL)) {
+    return new Response("Serveur vocal trop ancien : mettez-le à jour (voir voix/README.md)", { status: 426 });
+  }
   return voiceBridge(env).fetch(request);
 }
 
