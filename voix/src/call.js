@@ -139,6 +139,7 @@ export class PhoneCall {
 
   onWakil(message) {
     if (message.type === "state") this.muted = false;
+    else if (message.type === "heard" && typeof message.text === "string") this.log(`Appel ${this.callId} : entendu « ${message.text} »`);
     else if (message.type === "say" && typeof message.text === "string") this.play(() => this.speak(message.text), "voix du PC indisponible");
     else if (message.type === "audio" && typeof message.data === "string") this.play(() => decodeMp3(Buffer.from(message.data, "base64")), "son illisible");
     else if (message.type === "end") this.endAfterDrain(message.reason || "fin");
