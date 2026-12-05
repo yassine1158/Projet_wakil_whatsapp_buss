@@ -41,3 +41,16 @@ it("ne renvoie pas de son quand la voix n'a rien dit", async () => {
   const manager = new CallManager({ iceServers: [] }, () => {}, () => {}, voice);
   assert.deepEqual(await manager.handle({ type: "speak", text: "", format: "ogg" }), {});
 });
+
+it("transcrit une phrase avec l'oreille tunisienne, à la demande de Wakil", async () => {
+  const asked = [];
+  const ears = { transcribe: async (audio) => (asked.push(audio), "نحب تلاث مية كيس ciment") };
+  const manager = new CallManager({ iceServers: [] }, () => {}, () => {}, null, ears);
+  assert.deepEqual(await manager.handle({ type: "transcribe", audio: "UklGRg==" }), { text: "نحب تلاث مية كيس ciment" });
+  assert.deepEqual(asked, ["UklGRg=="]);
+});
+
+it("explique qu'il manque l'oreille tunisienne, pour que Wakil écoute sans elle", async () => {
+  const manager = new CallManager({ iceServers: [] }, () => {}, () => {}, null, null);
+  await assert.rejects(manager.handle({ type: "transcribe", audio: "UklGRg==" }), /Oreille tunisienne absente : lancez node src\/preparer\.js/);
+});

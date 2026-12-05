@@ -8,12 +8,14 @@ export class CallManager {
    * @param {(message: string, err?: unknown) => void} log
    * @param {(event: object) => void} sendEvent
    * @param {{ synthesize: (text: string) => Promise<{ samples: Int16Array, sampleRate: number }> }} voice la voix du PC (src/tts.js)
+   * @param {{ transcribe: (wav: string) => Promise<string> } | null} [ears] l'oreille tunisienne (src/stt.js), si elle est installée
    */
-  constructor(config, log, sendEvent, voice) {
+  constructor(config, log, sendEvent, voice, ears = null) {
     this.config = config;
     this.log = log;
     this.sendEvent = sendEvent;
     this.voice = voice;
+    this.ears = ears;
     this.calls = new Map();
     /** Identifiant Meta → identifiant provisoire (appels sortants). */
     this.aliases = new Map();
@@ -67,6 +69,11 @@ export class CallManager {
         const { samples, sampleRate } = await this.voice.synthesize(command.text);
         if (!samples.length) return {};
         return { audio: (await encodeAudio(samples, sampleRate, command.format)).toString("base64") };
+      }
+      case "transcribe": {
+        // Une phrase d'un appel (WAV en base64), pour une entreprise en Tunisie : la darija, que Nova-3 n'entend pas.
+        if (!this.ears) throw new Error("Oreille tunisienne absente : lancez node src/preparer.js");
+        return { text: await this.ears.transcribe(command.audio) };
       }
       case "hangup": {
         if (command.reason) this.log(`Appel ${command.callId} : ${command.reason}`);

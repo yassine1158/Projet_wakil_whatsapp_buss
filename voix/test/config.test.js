@@ -44,6 +44,20 @@ describe("loadConfig", () => {
     assert.throws(() => loadConfig({ ...env, TTS_COMMAND: "[]" }), /TTS_COMMAND/);
     assert.throws(() => loadConfig({ ...env, TTS_COMMAND: '"node"' }), /TTS_COMMAND/);
   });
+
+  it("fait écouter la darja au PC avec l'oreille installée par le préparateur, et sans elle quand elle manque", () => {
+    const stt = loadConfig(env, "win32", { earsReady: true }).stt;
+    assert.match(stt[0], /[\\/]\.venv[\\/]Scripts[\\/]python\.exe$/);
+    assert.match(stt[1], /[\\/]src[\\/]stt\.py$/);
+    assert.equal(stt[2], "--model");
+    assert.match(stt[3], /[\\/]modeles[\\/]oreille-tn$/);
+    assert.equal(loadConfig(env, "linux", { earsReady: false }).stt, null);
+  });
+
+  it("accepte une autre oreille, et refuse une commande illisible", () => {
+    assert.deepEqual(loadConfig({ ...env, STT_COMMAND: '["node","oreille.js"]' }, "linux", { earsReady: false }).stt, ["node", "oreille.js"]);
+    assert.throws(() => loadConfig({ ...env, STT_COMMAND: "node oreille.js" }), /STT_COMMAND/);
+  });
 });
 
 describe("readEnvFile", () => {
