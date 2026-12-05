@@ -102,6 +102,11 @@ describe("speechChunks", () => {
   it("rend une liste vide pour un texte vide", () => {
     expect(speechChunks("  👍 ")).toEqual([]);
   });
+
+  it("laisse de côté les phrases en lettres arabes, que la voix française épellerait", () => {
+    expect(speechChunks("مرحبا بيك! Le sac coûte 25 dinars. شنوة تحب؟")).toEqual(["Le sac coûte 25 dinars."]);
+    expect(speechChunks("مرحبا بيك، شنوة تحب؟")).toEqual([]);
+  });
 });
 
 function session(overrides: Partial<CallDeps> = {}, options = {}) {
@@ -127,6 +132,19 @@ function session(overrides: Partial<CallDeps> = {}, options = {}) {
 }
 
 describe("CallSession", () => {
+  it("au téléphone, envoie au PC le texte de chaque phrase, accueil compris, sans fabriquer de son", async () => {
+    const spoken: string[] = [];
+    const { call, sent } = session({ speak: async (t) => (spoken.push(t), "mp3") }, { localVoice: true, greeting: "Bonjour, ici Wakil." });
+    call.start();
+    feed(call, concat(tone(1000), quiet(1000)));
+    await call.idle();
+    const said = sent.filter((m) => m.type === "say").map((m) => (m as { text: string }).text);
+    expect(said).toEqual(["Bonjour, ici Wakil.", "Très bien !", "Pour quelle date ? Je note votre commande."]);
+    expect(spoken).toEqual([]);
+    expect(sent.some((m) => m.type === "audio")).toBe(false);
+    expect(sent.find((m) => m.type === "timing")).toMatchObject({ firstAudio: expect.any(Number) });
+  });
+
   it("écoute, comprend, répond et parle, phrase par phrase", async () => {
     const { call, sent, asked } = session();
     call.start();

@@ -3,7 +3,7 @@ import type { Env } from "../src/types";
 import { parseTenantInput } from "../src/companies";
 import { buildSystemPrompt } from "../src/prompt";
 import type { Tenant } from "../src/types";
-import { handleVoice, NOT_HEARD_REPLY, speakable, VOICE_PREFIX, type VoiceDeps } from "../src/voice";
+import { handleVoice, NOT_HEARD_REPLY, speakable, VOICE_PREFIX, whatsappVoice, type VoiceDeps } from "../src/voice";
 
 const SITE = "https://yassine1158.github.io";
 const SESSION = "abcdefgh12345678abcd";
@@ -26,9 +26,14 @@ describe("speakable", () => {
     expect(out.length).toBeLessThanOrEqual(600);
     expect(out.endsWith(".")).toBe(true);
   });
+
+  it("laisse de côté les phrases en lettres arabes, que la voix française épellerait lettre par lettre", () => {
+    expect(speakable("مرحبا بيك! Le sac coûte 25 dinars.\nشنوة تحب؟")).toBe("Le sac coûte 25 dinars.");
+    expect(speakable("مرحبا بيك، شنوة تحب؟")).toBe("");
+  });
 });
 
-function setup(options: { transcript?: string; transcribeFails?: boolean; speakFails?: boolean; limited?: boolean } = {}) {
+function setup(options: { transcript?: string; reply?: string; transcribeFails?: boolean; speakFails?: boolean; limited?: boolean } = {}) {
   const chats: unknown[][] = [];
   const spoken: string[] = [];
   const env = {
@@ -38,7 +43,7 @@ function setup(options: { transcript?: string; transcribeFails?: boolean; speakF
         chat: async (...args: unknown[]) => {
           chats.push(args);
           return [
-            { type: "text", text: "Oui 👍 le *gravier 5/15* est disponible." },
+            { type: "text", text: options.reply ?? "Oui 👍 le *gravier 5/15* est disponible." },
             { type: "image", url: "https://x/g.jpg" },
           ];
         },
@@ -93,6 +98,14 @@ describe("POST /voice", () => {
     expect(chats).toHaveLength(0);
   });
 
+  it("ne fait pas lire une réponse en lettres arabes par la voix française : le texte seul", async () => {
+    const { env, deps, spoken } = setup({ reply: "مرحبا بيك، الكيس بـ 25 دينار." });
+    const data: any = await (await call(post(), env, deps)).json();
+    expect(data.replies[0].text).toBe("مرحبا بيك، الكيس بـ 25 دينار.");
+    expect(data.audio).toBeNull();
+    expect(spoken).toEqual([]);
+  });
+
   it("renvoie le texte même si la synthèse vocale échoue", async () => {
     const { env, deps } = setup({ speakFails: true });
     const data: any = await (await call(post(), env, deps)).json();
@@ -115,6 +128,24 @@ describe("POST /voice", () => {
     expect((await call(post(SITE, new Uint8Array(2_000_001)), env, deps)).status).toBe(413);
     expect((await call(post(), setup({ limited: true }).env, deps)).status).toBe(429);
     expect(chats).toHaveLength(0);
+  });
+});
+
+describe("réponses vocales sur WhatsApp : la voix du PC", () => {
+  it("envoie la réponse vocale WhatsApp en note vocale OGG, avec un texte facile à dire", async () => {
+    const asked: unknown[] = [];
+    const make = whatsappVoice({ command: async (c: unknown) => (asked.push(c), { audio: "T2dnUw==" }) });
+    expect(await make("Livraison demain 🚚 https://x.example")).toEqual({ bytes: new Uint8Array([79, 103, 103, 83]), mimeType: "audio/ogg" });
+    expect(asked).toEqual([{ type: "speak", text: "Livraison demain.", format: "ogg" }]);
+    expect(await make("👍")).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("n'envoie pas de note vocale pour une réponse en lettres arabes : le client garde le texte", async () => {
+    const asked: unknown[] = [];
+    const make = whatsappVoice({ command: async (c: unknown) => (asked.push(c), { audio: "T2dnUw==" }) });
+    expect(await make("مرحبا بيك، الكيس بـ 25 دينار.")).toBeNull();
+    expect(asked).toEqual([]);
   });
 });
 

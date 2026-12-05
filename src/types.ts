@@ -19,10 +19,6 @@ export interface Env {
   META_APP_ID?: string;
   META_CONFIG_ID?: string;
   AI: Ai;
-  /** Facultatif : voix française d'ElevenLabs (sinon voix gratuite de Workers AI). */
-  ELEVENLABS_API_KEY?: string;
-  ELEVENLABS_VOICE_ID?: string;
-  ELEVENLABS_MODEL?: string;
   /** Limite le nombre de messages du chat web par adresse IP (facultatif). */
   CHAT_LIMITER?: RateLimit;
   ANTHROPIC_API_KEY: string;

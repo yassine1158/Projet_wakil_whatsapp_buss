@@ -4,7 +4,7 @@ import type { VoiceMaker } from "./engine";
 import { webConversation } from "./names";
 import { isKnownWebOrigin, tenantById } from "./registry";
 import { workersAiTranscriber, type Transcriber } from "./transcribe";
-import { speakerFor, type Speaker } from "./speech";
+import { bridgeSpeaker, speakerFor, type Speaker, type SpeechBridge } from "./speech";
 import type { Env, Tenant } from "./types";
 import { allowed, cors } from "./web";
 
@@ -16,6 +16,7 @@ export const NOT_HEARD_REPLY = "Je n'ai pas bien entendu. Pouvez-vous répéter,
 /** Au-delà, la lecture serait trop longue pour un appel : le texte complet reste affiché. */
 const MAX_SPOKEN = 600;
 const SESSION_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const ARABIC_LETTER = /\p{Script=Arabic}/u;
 
 /** Transforme une réponse écrite en texte facile à dire : sans émoji, liens ni mise en forme. */
 export function speakable(text: string): string {
@@ -41,6 +42,13 @@ export function speakable(text: string): string {
     .replace(/\s+([.,])/g, "$1")
     .replace(/\s{2,}/g, " ")
     .trim();
+  // La voix du PC ne parle que français : une phrase en lettres arabes serait épelée lettre par lettre.
+  if (ARABIC_LETTER.test(out)) {
+    out = out
+      .split(/(?<=[.!?…؟])\s+/)
+      .filter((sentence) => !ARABIC_LETTER.test(sentence))
+      .join(" ");
+  }
   if (out.length > MAX_SPOKEN) {
     const cut = out.slice(0, MAX_SPOKEN);
     out = cut.slice(0, Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? ")) + 1) || cut;
@@ -48,17 +56,16 @@ export function speakable(text: string): string {
   return out;
 }
 
-export { TTS_MODEL, workersAiSpeaker, type Speaker } from "./speech";
-
 /**
- * Réponse vocale envoyée sur WhatsApp : le texte rendu facile à dire, lu par la voix de Wakil
- * (ElevenLabs si la clé est là, sinon Workers AI), en MP3.
+ * Réponse vocale envoyée sur WhatsApp : le texte rendu facile à dire, lu par la voix du PC,
+ * en note vocale (OGG/Opus).
  */
-export function whatsappVoice(speak: Speaker): VoiceMaker {
+export function whatsappVoice(bridge: SpeechBridge): VoiceMaker {
+  const speak = bridgeSpeaker(bridge, "ogg");
   return async (text) => {
     const said = speakable(text);
     const audio = said ? await speak(said) : null;
-    return audio ? { bytes: base64ToBytes(audio), mimeType: "audio/mpeg" } : null;
+    return audio ? { bytes: base64ToBytes(audio), mimeType: "audio/ogg" } : null;
   };
 }
 
@@ -128,8 +135,10 @@ export async function handleVoice(request: Request, env: Env, url: URL, deps: Vo
   }
 
   const speak = async (text: string) => {
+    const said = speakable(text);
+    if (!said) return null;
     try {
-      return await deps.speak(speakable(text));
+      return await deps.speak(said);
     } catch (err) {
       console.error("Synthèse vocale échouée", err);
       return null;

@@ -45,6 +45,12 @@ describe("règles des appels WhatsApp dans le prompt", () => {
   it("le chat du site garde la même règle des appels", () => {
     expect(buildSystemPrompt(tenant, catalog, "web")).toContain("ne te présente pas une deuxième fois. Un message qui commence par [Appel vocal]");
   });
+
+  it("fait répondre en français à l'oral, sur les deux canaux : la voix de Wakil ne parle que français", () => {
+    for (const channel of ["whatsapp", "web"] as const) {
+      expect(buildSystemPrompt(tenant, catalog, channel)).toContain("réponds toujours en français, même si le client parle darija ou une autre langue");
+    }
+  });
 });
 
 describe("accès du serveur vocal", () => {
@@ -74,8 +80,20 @@ describe("accès du serveur vocal", () => {
     forwarded.length = 0;
     const url = "https://w/voice/ws?call=wacid.ABC%3D&tenant=sana&pnid=123456&customer=21650123456&direction=out";
     expect((await handleVoiceSocket(req(url, auth), env, new URL(url))).status).toBe(200);
-    expect((await handleBridgeSocket(req("https://w/voice/bridge", auth), env)).status).toBe(200);
+    expect((await handleBridgeSocket(req("https://w/voice/bridge?protocole=2", auth), env)).status).toBe(200);
     expect(forwarded[0]).toBe("voice:wacid.ABC= https://call.internal/?tenant=sana&session=wacid.ABC%3D&channel=whatsapp&pnid=123456&customer=21650123456&direction=out");
     expect(forwarded[1]).toBe("bridge bridge");
+  });
+
+  it("refuse un serveur vocal trop ancien pour fabriquer la voix : il décrocherait des appels muets", async () => {
+    forwarded.length = 0;
+    const old = await handleBridgeSocket(req("https://w/voice/bridge", auth), env);
+    expect(old.status).toBe(426);
+    expect(await old.text()).toContain("Serveur vocal trop ancien");
+    expect((await handleBridgeSocket(req("https://w/voice/bridge?protocole=1", auth), env)).status).toBe(426);
+    expect(forwarded).toEqual([]);
+    expect((await handleBridgeSocket(req("https://w/voice/bridge?protocole=2", auth), env)).status).toBe(200);
+    expect((await handleBridgeSocket(req("https://w/voice/bridge?protocole=3", auth), env)).status).toBe(200);
+    expect(forwarded).toEqual(["bridge bridge", "bridge bridge"]);
   });
 });

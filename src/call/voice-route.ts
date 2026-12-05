@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "../encoding";
 import type { Env } from "../types";
+import { voiceBridge } from "./bridge";
 
 /** Identifiant d'appel de Meta (wacid.…) ou provisoire (out-…). */
 const CALL_ID_RE = /^[A-Za-z0-9._=+\/-]{3,300}$/;
@@ -17,17 +18,28 @@ export function bridgeAuthorized(request: Request, env: Env): boolean {
 const isUpgrade = (request: Request) => request.headers.get("upgrade")?.toLowerCase() === "websocket";
 const upgradeRequired = () => new Response("WebSocket attendu", { status: 426, headers: { upgrade: "websocket" } });
 
-/** GET /voice/bridge (WebSocket) : le serveur vocal se connecte et reçoit ses ordres. */
+/**
+ * Version du dialogue que le serveur vocal annonce en se connectant (?protocole=2).
+ * 2 : la voix est fabriquée par le PC (« say » pendant les appels, ordre « speak »). Un serveur vocal
+ * plus ancien décrocherait des appels muets : il est refusé, et Wakil le compte comme déconnecté
+ * (appels WhatsApp refusés proprement, bouton « Appeler » du site caché) jusqu'à sa mise à jour.
+ */
+export const BRIDGE_PROTOCOL = 2;
+
+/** GET /voice/bridge?protocole=2 (WebSocket) : le serveur vocal se connecte et reçoit ses ordres. */
 export async function handleBridgeSocket(request: Request, env: Env): Promise<Response> {
   if (!isUpgrade(request)) return upgradeRequired();
   if (!bridgeAuthorized(request, env)) return new Response("unauthorized", { status: 401 });
-  return env.VOICE_BRIDGE.get(env.VOICE_BRIDGE.idFromName("bridge")).fetch(request);
+  if (!(Number(new URL(request.url).searchParams.get("protocole")) >= BRIDGE_PROTOCOL)) {
+    return new Response("Serveur vocal trop ancien : mettez-le à jour (voir voix/README.md)", { status: 426 });
+  }
+  return voiceBridge(env).fetch(request);
 }
 
 /**
  * GET /voice/ws?call=…&tenant=…&pnid=…&customer=…&direction=in|out (WebSocket) : le son d'un appel
  * WhatsApp, envoyé par le serveur vocal. Même échange que le bouton « Appeler » du site
- * (PCM 16 bits 16 kHz vers Wakil, réponses en JSON et MP3 vers le serveur vocal).
+ * (PCM 16 bits 16 kHz vers Wakil ; vers le serveur vocal, des messages JSON, dont le texte des phrases que sa voix dit).
  */
 export async function handleVoiceSocket(request: Request, env: Env, url: URL): Promise<Response> {
   if (!isUpgrade(request)) return upgradeRequired();

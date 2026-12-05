@@ -1,3 +1,4 @@
+import { voiceBridge } from "./call/bridge";
 import { webConversation } from "./names";
 import { isKnownWebOrigin, tenantById } from "./registry";
 import type { Env, Tenant } from "./types";
@@ -47,9 +48,12 @@ export async function handleChat(request: Request, env: Env, url: URL): Promise<
     // Sans en-tête Origin (requête GET depuis le même site), la réponse n'a rien de sensible.
     if (!tenant || (origin !== null && !allowed(tenant, origin, url))) return json({ error: "forbidden" }, 403, null);
     const { businessName, assistantName } = tenant;
-    // L'appel en direct n'est proposé qu'avec une voix française fiable (ElevenLabs) :
-    // la voix gratuite de Workers AI est annoncée en retrait, et un appel muet serait pire que pas d'appel.
-    const call = !!env.ELEVENLABS_API_KEY?.trim();
+    // L'appel en direct n'est proposé que quand le serveur vocal (le PC) est relié : c'est lui qui fabrique
+    // la voix de Wakil, et un appel muet serait pire que pas d'appel.
+    let call = false;
+    try {
+      call = await voiceBridge(env).connected();
+    } catch {}
     return json({ businessName, assistantName, call }, 200, origin);
   }
 

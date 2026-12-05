@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { tenantById, whatsappTokenFor } from "../registry";
+import type { AudioFormat } from "../speech";
 import type { Env } from "../types";
 import { WhatsAppCalls } from "./whatsapp-calls";
 
@@ -24,7 +25,9 @@ export type BridgeCommand =
   /** Appel sortant : la réponse SDP du client (retrouvé par l'identifiant Meta ou provisoire). */
   | { type: "remote"; callId: string; sdp: string; local?: string }
   /** `reason` : pourquoi Wakil raccroche, affiché par le serveur vocal (un refus de Meta, par exemple). */
-  | { type: "hangup"; callId: string; reason?: string };
+  | { type: "hangup"; callId: string; reason?: string }
+  /** La voix de Wakil, fabriquée par le PC : MP3 pour le site, OGG pour une note vocale WhatsApp. Réponse { audio } en base64. */
+  | { type: "speak"; text: string; format: AudioFormat };
 
 /** Un appel en cours, gardé pour pouvoir raccrocher chez Meta quand le serveur vocal le termine. */
 export interface ActiveCall extends CallRoom {
@@ -62,7 +65,7 @@ export class VoiceBridgeDO extends DurableObject<Env> {
   }
 
   /** Envoie un ordre et attend la réponse du serveur vocal. */
-  async command(command: BridgeCommand, timeoutMs = COMMAND_TIMEOUT_MS): Promise<{ sdp?: string }> {
+  async command(command: BridgeCommand, timeoutMs = COMMAND_TIMEOUT_MS): Promise<{ sdp?: string; audio?: string }> {
     const socket = this.ctx.getWebSockets("bridge")[0];
     if (!socket) throw new Error("Serveur vocal déconnecté");
     const id = crypto.randomUUID();

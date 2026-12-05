@@ -4,7 +4,7 @@ import type { Catalog, Channel, ConversationMeta, Tenant } from "./types";
 
 /** Règle des messages dits à voix haute (bouton « Appeler » du site, appels WhatsApp). */
 const SPOKEN_CALL =
-  "Un message qui commence par [Appel vocal] a été dit à voix haute et transcrit automatiquement, et ta réponse sera lue à voix haute : 1 à 3 phrases courtes, sans liste, sans émoji ni mise en forme, les prix et quantités en toutes lettres si possible ; fais répéter un produit, une quantité ou un lieu mal compris, et pour le numéro de téléphone, relis-le chiffre par chiffre avant de l'utiliser.";
+  "Un message qui commence par [Appel vocal] a été dit à voix haute et transcrit automatiquement, et ta réponse sera lue à voix haute par une voix qui ne parle que français : réponds toujours en français, même si le client parle darija ou une autre langue ; 1 à 3 phrases courtes, sans liste, sans émoji ni mise en forme, les prix et quantités en toutes lettres si possible ; fais répéter un produit, une quantité ou un lieu mal compris, et pour le numéro de téléphone, relis-le chiffre par chiffre avant de l'utiliser.";
 
 const CHANNEL_RULES: Record<Channel, string> = {
   whatsapp:

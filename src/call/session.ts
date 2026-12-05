@@ -9,13 +9,15 @@ export const TECHNICAL_PROBLEM = "Désolé, j'ai un petit souci technique. Pouve
 export type CallState = "listening" | "thinking" | "speaking";
 export type EndReason = "silence" | "turns" | "time" | "hangup";
 
-/** Messages envoyés au navigateur (en JSON). Le son du client arrive à part, en binaire. */
+/** Messages envoyés au navigateur, ou au serveur vocal pendant un appel WhatsApp (en JSON). Le son du client arrive à part, en binaire. */
 export type ServerMessage =
   | { type: "ready" }
   | { type: "state"; state: CallState }
   | { type: "heard"; text: string }
   | { type: "replies"; replies: WebReply[] }
   | { type: "audio"; format: "mp3"; data: string }
+  /** Au téléphone : le texte d'une phrase, que le serveur vocal dit lui-même. */
+  | { type: "say"; text: string }
   | { type: "spoken" }
   | { type: "timing"; stt: number; brain: number; firstAudio: number | null }
   | { type: "end"; reason: EndReason };
@@ -42,6 +44,8 @@ export interface CallOptions {
   endpointer?: Partial<EndpointerOptions>;
   /** Phrase dite dès le début (au téléphone, Wakil parle en premier). */
   greeting?: string;
+  /** Au téléphone : le serveur vocal fabrique la voix lui-même ; Wakil lui envoie le texte de chaque phrase (« say »). */
+  localVoice?: boolean;
 }
 
 /**
@@ -54,6 +58,7 @@ export class CallSession {
   private readonly maxTurns: number;
   private readonly idleMs: number;
   private readonly greeting: string;
+  private readonly localVoice: boolean;
   private queue: Promise<void> = Promise.resolve();
   private turns = 0;
   private pending = 0;
@@ -69,6 +74,7 @@ export class CallSession {
     this.maxTurns = options.maxTurns ?? 40;
     this.idleMs = options.idleMs ?? 60_000;
     this.greeting = options.greeting?.trim() ?? "";
+    this.localVoice = options.localVoice ?? false;
     this.lastActivity = deps.now();
   }
 
@@ -194,6 +200,11 @@ export class CallSession {
     let firstAudio: number | null = null;
     for (const chunk of chunks) {
       if (stopped()) return firstAudio;
+      if (this.localVoice) {
+        deps.send({ type: "say", text: chunk });
+        firstAudio ??= deps.now() - started;
+        continue;
+      }
       let data: string | null = null;
       try {
         data = await deps.speak(chunk);

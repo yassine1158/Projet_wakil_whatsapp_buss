@@ -2,6 +2,8 @@ import WebSocket from "ws";
 
 const PING_MS = 25_000;
 const MAX_BACKOFF_MS = 30_000;
+/** Version du dialogue avec Wakil : 2 = la voix est fabriquée ici (« say », « speak »). Wakil refuse un serveur vocal plus ancien. */
+const PROTOCOL = 2;
 
 /**
  * Liaison permanente avec Wakil (GET /voice/bridge) : le Worker y envoie ses ordres
@@ -26,7 +28,7 @@ export class Control {
 
   connect() {
     if (this.stopped) return;
-    const ws = new WebSocket(`${this.config.workerWs}/voice/bridge`, { headers: { authorization: `Bearer ${this.config.secret}` } });
+    const ws = new WebSocket(`${this.config.workerWs}/voice/bridge?protocole=${PROTOCOL}`, { headers: { authorization: `Bearer ${this.config.secret}` } });
     this.ws = ws;
     ws.on("open", () => {
       this.log("Relié à Wakil");

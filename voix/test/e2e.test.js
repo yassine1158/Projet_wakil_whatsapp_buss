@@ -2,6 +2,7 @@
 // s'échangent un vrai appel, son compris.
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import wrtc from "@roamhq/wrtc";
@@ -9,9 +10,12 @@ import { WebSocketServer } from "ws";
 import { Control } from "../src/control.js";
 import { CallManager } from "../src/manager.js";
 import { level } from "../src/audio.js";
+import { LocalVoice } from "../src/tts.js";
 
 const { RTCPeerConnection, nonstandard } = wrtc;
 const SECRET = "secret-de-test";
+/** Faux moteur de voix : 0,1 s de son par mot. */
+const FAKE_ENGINE = fileURLToPath(new URL("./fixtures/faux-moteur.js", import.meta.url));
 
 const mp3 = (seconds, freq = 600) =>
   spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", `sine=frequency=${freq}:duration=${seconds}`, "-ac", "1", "-ar", "22050", "-b:a", "64k", "-f", "mp3", "pipe:1"]).stdout.toString("base64");
@@ -71,7 +75,7 @@ function fakeWhatsApp() {
 }
 
 describe("serveur vocal", () => {
-  let http, wss, control, manager, bridgeSocket, port;
+  let http, wss, control, manager, voice, bridgeSocket, bridgeProtocol, port;
   const results = new Map();
   const events = [];
   const audioSockets = [];
@@ -86,6 +90,23 @@ describe("serveur vocal", () => {
     return res.result;
   };
 
+  /** Un appel entrant décroché, et sa liaison avec Wakil. */
+  async function incoming(callId) {
+    const wa = fakeWhatsApp();
+    const { sdp } = await command({ type: "answer", callId, sdp: await wa.offer() });
+    await wa.pc.setRemoteDescription({ type: "answer", sdp });
+    const count = audioSockets.length;
+    await command({ type: "start", callId, room: { tenant: "sana", pnid: "123456", customer: "21650123456", direction: "in" } });
+    await until(() => audioSockets.length > count, 5000, "liaison du son avec Wakil");
+    return { wa, audio: audioSockets[count] };
+  }
+
+  async function hangup(callId, wa, audio) {
+    await command({ type: "hangup", callId });
+    await until(() => audio.closed, 5000, "fermeture du son");
+    wa.close();
+  }
+
   before(async () => {
     http = createServer();
     wss = new WebSocketServer({ server: http });
@@ -94,6 +115,7 @@ describe("serveur vocal", () => {
       const url = new URL(req.url, "http://x");
       if (url.pathname === "/voice/bridge") {
         bridgeSocket = ws;
+        bridgeProtocol = url.searchParams.get("protocole");
         ws.on("message", (raw) => {
           const m = JSON.parse(String(raw));
           if (m.type === "result") results.set(m.id, m);
@@ -110,7 +132,8 @@ describe("serveur vocal", () => {
     await new Promise((r) => http.listen(0, "127.0.0.1", r));
     port = http.address().port;
     const config = { workerWs: `ws://127.0.0.1:${port}`, secret: SECRET, iceServers: [] };
-    manager = new CallManager(config, () => {}, (event) => control.send(event));
+    voice = new LocalVoice({ command: [process.execPath, FAKE_ENGINE], log: () => {} });
+    manager = new CallManager(config, () => {}, (event) => control.send(event), voice);
     control = new Control(config, manager, () => {});
     control.connect();
     await until(() => bridgeSocket, 5000, "liaison du serveur vocal");
@@ -118,9 +141,15 @@ describe("serveur vocal", () => {
 
   after(() => {
     manager.hangupAll();
+    voice.stop();
     control.stop();
     wss.close();
     http.close();
+  });
+
+  it("dit à Wakil, en se connectant, qu'il fabrique la voix lui-même (protocole 2)", () => {
+    // Sans cette annonce, Wakil refuse le serveur vocal : un ancien serveur décrocherait des appels muets.
+    assert.equal(bridgeProtocol, "2");
   });
 
   it("décroche un appel entrant, fait entendre Wakil, transmet le client et se laisse couper la parole", { timeout: 30000 }, async () => {
@@ -180,5 +209,52 @@ describe("serveur vocal", () => {
     assert.equal(events.length, eventsBefore, "pas de fin signalée quand c'est Meta qui raccroche");
     assert.equal(manager.size, 0);
     wa.close();
+  });
+
+  it("fait dire les phrases de Wakil par la voix du PC", { timeout: 30000 }, async () => {
+    const { wa, audio } = await incoming("wacid.SAY");
+    audio.ws.send(JSON.stringify({ type: "state", state: "speaking" }));
+    audio.ws.send(JSON.stringify({ type: "say", text: "Bonjour et bienvenue chez nous" })); // 5 mots : 0,5 s
+    await until(() => wa.heard.loudFrames >= 30, 5000, "voix du PC entendue");
+    await hangup("wacid.SAY", wa, audio);
+  });
+
+  it("se tait quand le client coupe la parole, même si toutes les phrases sont déjà arrivées", { timeout: 30000 }, async () => {
+    const { wa, audio } = await incoming("wacid.COUPE");
+    // Comme le Worker au téléphone : toute la réponse part d'un coup, sans attendre que le PC la dise.
+    const sentence = Array(20).fill("mot").join(" "); // 2 s chacune
+    audio.ws.send(JSON.stringify({ type: "state", state: "speaking" }));
+    for (let i = 0; i < 3; i++) audio.ws.send(JSON.stringify({ type: "say", text: sentence }));
+    audio.ws.send(JSON.stringify({ type: "spoken" }));
+    audio.ws.send(JSON.stringify({ type: "state", state: "listening" }));
+    await until(() => wa.heard.loudFrames >= 20, 5000, "Wakil parle");
+
+    wa.speak(true);
+    await until(() => audio.texts.some((m) => m.type === "interrupt"), 8000, "coupure de parole");
+    wa.speak(false);
+    const heard = wa.heard.loudFrames;
+    await wait(1500);
+    assert.ok(wa.heard.loudFrames - heard < 20, `Wakil continue de parler après la coupure (${wa.heard.loudFrames - heard} trames)`);
+    await hangup("wacid.COUPE", wa, audio);
+  });
+
+  it("ne dit pas une phrase d'avant la coupure, même quand la voix la rend après", { timeout: 30000 }, async () => {
+    const { wa, audio } = await incoming("wacid.LENT");
+    audio.ws.send(JSON.stringify({ type: "state", state: "speaking" }));
+    audio.ws.send(JSON.stringify({ type: "say", text: Array(20).fill("mot").join(" ") })); // 2 s
+    audio.ws.send(JSON.stringify({ type: "say", text: "lent une phrase encore en fabrication" })); // rendue au bout de 2 s…
+    audio.ws.send(JSON.stringify({ type: "say", text: "une phrase qui attend derrière" })); // …et celle-ci attend son tour
+    audio.ws.send(JSON.stringify({ type: "spoken" }));
+    audio.ws.send(JSON.stringify({ type: "state", state: "listening" }));
+    await until(() => wa.heard.loudFrames >= 20, 5000, "Wakil parle");
+
+    wa.speak(true);
+    await until(() => audio.texts.some((m) => m.type === "interrupt"), 8000, "coupure de parole");
+    wa.speak(false);
+    audio.ws.send(JSON.stringify({ type: "state", state: "thinking" })); // le tour suivant commence avant que la voix ait fini
+    const heard = wa.heard.loudFrames;
+    await wait(3000);
+    assert.ok(wa.heard.loudFrames - heard < 20, `une phrase d'avant la coupure a été dite (${wa.heard.loudFrames - heard} trames)`);
+    await hangup("wacid.LENT", wa, audio);
   });
 });

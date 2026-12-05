@@ -57,7 +57,7 @@ Les entreprises de `config/tenants.json` (SICAR, la démonstration) apparaissent
 |---|---|
 | Messages texte | Réponse en quelques secondes, dans la langue du client |
 | Vocaux | Transcrits par Whisper (Workers AI), avec les noms des produits comme vocabulaire |
-| Réponses vocales | À un client qui envoie un vocal, Wakil répond aussi en vocal (MeloTTS, français), après le texte. Réglable par entreprise : après un vocal, à chaque message, ou jamais |
+| Réponses vocales | À un client qui envoie un vocal, Wakil répond aussi par une note vocale, après le texte, avec sa voix française fabriquée par le serveur vocal (voir « La voix »). Réglable par entreprise : après un vocal, à chaque message, ou jamais |
 | Photos | Le client peut envoyer une photo de son chantier ; Wakil la voit |
 | Position | Une position partagée est comprise comme lieu de livraison |
 | Messages en rafale | Wakil attend 4 s de calme (15 s au plus) et répond une seule fois |
@@ -94,11 +94,11 @@ Visiteur du site ──► wakil-chat.js ──► POST /chat ───┘  (mê
 | `src/inbox-do.ts` | Boîte de réception (SQLite) : conversations, commandes, demandes, entreprises |
 | `public/app/index.html` | L'application |
 | `src/web.ts` | Chat du site web : `/chat` et `/chat/config`, contrôle du site d'origine et du débit |
-| `src/voice.ts` | Appel vocal du chat : `/voice` (Whisper → même conversation → voix MeloTTS) |
+| `src/voice.ts` | Appel vocal du chat : `/voice` (Whisper → même conversation → voix du serveur vocal), et les notes vocales WhatsApp |
 | `src/call/` | Appel en direct : `/call` (WebSocket), salle `CallDO`, repérage des fins de phrase, déroulé de l'appel |
 | `src/call/whatsapp-calls.ts`, `flow.ts`, `bridge-do.ts`, `voice-route.ts` | Appels WhatsApp : webhook « calls », ordres à Meta (décrocher, appeler, raccrocher), lien avec le serveur vocal |
 | `voix/` | Serveur vocal (Node) : décroche les appels WhatsApp en WebRTC et relie le son à Wakil |
-| `src/speech.ts` | La voix de Wakil : ElevenLabs si la clé est là, sinon Workers AI |
+| `src/speech.ts`, `src/call/bridge.ts` | La voix de Wakil : demandée au serveur vocal (ordre `speak`), en MP3 pour le site et en OGG pour les notes vocales WhatsApp |
 | `public/wakil-chat.js` | Le chat à intégrer dans un site (une seule balise `<script>`) |
 | `public/index.html` | Le site de Wakil (servi à l'adresse du Worker) |
 | `src/leads.ts` | Formulaire « Essayer Wakil » du site : `/leads` |
@@ -128,20 +128,20 @@ Premier modèle : 65 700 paramètres, entraîné sur 640 exemples écrits à la 
 
 ## Appel vocal dans le chat du site
 
-Le chat du site a un bouton **🎤** : le visiteur parle, Wakil l'écoute et lui répond **à voix haute** (le texte reste affiché). Pas de numéro de téléphone ni de compte en plus : tout passe par Cloudflare.
+Le chat du site a un bouton **🎤** : le visiteur parle, Wakil l'écoute et lui répond **à voix haute** (le texte reste affiché). Pas de numéro de téléphone ni de compte en plus : la transcription passe par Cloudflare, et la voix est fabriquée par le serveur vocal (voir « La voix »).
 
 ```
 🎤 navigateur (MediaRecorder) ──► POST /voice?tenant=…&session=…
       Whisper (Workers AI) : voix → texte
       la même conversation que le chat écrit : catalogue, commandes, conseiller
-      MeloTTS (Workers AI, français) : réponse → voix (MP3)
+      serveur vocal (Piper, voix française) : réponse → voix (MP3)
 ◄── { transcript, replies, audio }   le chat affiche et lit la réponse
 ```
 
 - L'enregistrement s'arrête tout seul après une courte pause (ou au toucher du bouton rouge), 30 secondes au plus. Toucher le micro pendant que Wakil parle le coupe.
 - Le message arrive marqué `[Appel vocal]` : le modèle répond en 1 à 3 phrases courtes, sans liste ni émoji, fait répéter ce qui est mal compris et relit le numéro de téléphone chiffre par chiffre. Avant la voix, les émojis, liens et mises en forme sont retirés, et `m3`, `5/15`, `25 000 FCFA` sont rendus faciles à dire.
 - Mêmes protections que le chat : sites autorisés, 20 requêtes par minute et par adresse, 60 messages par jour et par visiteur, enregistrement de 2 Mo au plus.
-- Coût : la transcription et la voix utilisent Workers AI (quota gratuit quotidien, puis facturé à l'usage) ; la réponse elle-même coûte comme un message écrit.
+- Coût : la transcription utilise Workers AI (quota gratuit quotidien, puis facturé à l'usage) ; la voix ne coûte rien (elle est fabriquée par le serveur vocal) ; la réponse elle-même coûte comme un message écrit. Serveur vocal éteint : la réponse s'affiche, sans voix.
 - `data-voice="off"` sur la balise `<script>` masque le bouton.
 
 Limites : le visiteur parle, puis Wakil répond (pour une conversation en continu, voir « Appel en direct » ci-dessous) ; la transcription peut se tromper sur les noms propres et les accents. Le navigateur demande l'autorisation du micro, et la page doit être en HTTPS.
@@ -155,23 +155,17 @@ micro (16 kHz) ──► WebSocket /call?tenant=…&session=… ──► CallDO
                    fin de phrase repérée (silence de 0,7 s)
                    Deepgram Nova-3 (Workers AI) : voix → texte, Whisper en secours
                    ConversationDO.chat : la même conversation que le chat écrit
-                   voix française, phrase par phrase (MP3)
+                   voix du serveur vocal, phrase par phrase (MP3)
 ◄── heard / replies / audio / state      le chat affiche et joue la réponse
 ```
 
 - **Interrompre** : si le visiteur parle fort pendant que Wakil parle, Wakil se tait et l'écoute.
 - **Raccrocher** : bouton rouge, ou automatiquement après 1 minute de silence, 40 phrases ou 10 minutes d'appel.
-- **Délais** : chaque échange envoie ses délais (transcription, réponse, premier son) ; ils apparaissent dans les journaux Cloudflare (« Appel : délais »). Mesuré sur Cloudflare le 19/11/2026 : Nova-3 transcrit une phrase en 0,3 à 0,4 s (Whisper prenait de 4 à 16 s), Claude répond en 1,5 à 2,5 s, et la voix démarre 3,5 à 5 s après la fin de la phrase avec la voix gratuite.
+- **Délais** : chaque échange envoie ses délais (transcription, réponse, premier son) ; ils apparaissent dans les journaux Cloudflare (« Appel : délais »). Mesuré sur Cloudflare le 19/11/2026 : Nova-3 transcrit une phrase en 0,3 à 0,4 s (Whisper prenait de 4 à 16 s) et Claude répond en 1,5 à 2,5 s. Le temps de la voix dépend du PC : `node src/preparer.js` le mesure (une phrase de 10 mots).
 - **Protections** : sites autorisés, 20 ouvertures d'appel par minute et par adresse, 60 messages par jour et par visiteur (comme le chat).
 - `data-voice="off"` masque aussi ce bouton.
 
-**La voix.** Cloudflare a annoncé le retrait de MeloTTS, la seule voix française gratuite de Workers AI (date annoncée : 20/11/2026). Pour une voix française fiable et naturelle, ajoutez une clé ElevenLabs :
-
-1. Créez un compte sur elevenlabs.io, puis une clé d'API (Profile → API Keys).
-2. Ajoutez-la dans GitHub : Settings → Secrets and variables → Actions → **New repository secret**, nom `ELEVENLABS_API_KEY`.
-3. Relancez le workflow « Mettre en ligne ».
-
-Sans clé, Wakil garde la voix gratuite de Workers AI tant qu'elle existe. Avec la clé, si ElevenLabs ne répond pas, la voix gratuite prend le relais pour la phrase. Facultatif, dans `vars` de `wrangler.jsonc` : `ELEVENLABS_VOICE_ID` (une autre voix de votre compte) et `ELEVENLABS_MODEL` (par défaut `eleven_flash_v2_5`, le plus rapide). Cette voix sert aussi au bouton 🎤.
+**La voix.** Wakil a sa propre voix, sans service extérieur ni clé : le serveur vocal (dossier `voix/`, sur le PC ou un VPS) la fabrique avec Piper et une voix de femme française, `fr_FR-siwis-medium`, installées par `node src/preparer.js` (ou par l'image Docker). Elle sert à l'appel en direct, au bouton 🎤, aux notes vocales WhatsApp et aux appels WhatsApp. Le bouton **Appeler** n'apparaît que lorsque le serveur vocal est relié à Wakil : un appel muet serait pire que pas d'appel. Les crédits de la voix sont dans la [politique de confidentialité](public/confidentialite.html).
 
 ## Appels WhatsApp : Wakil décroche, et peut appeler
 
@@ -183,7 +177,7 @@ Le son d'un appel WhatsApp passe en WebRTC, ce que Cloudflare ne sait pas recevo
 WhatsApp ──(webhook « calls » : offre SDP)──► Worker ──(ordre)──► serveur vocal ──► réponse SDP
 Worker ──(pre_accept, accept)──► Meta ; le son passe entre WhatsApp et le serveur vocal (WebRTC, Opus)
 serveur vocal ──(PCM 16 kHz, WebSocket /voice/ws)──► CallDO ──► même conversation que le fil WhatsApp
-◄── réponses de Wakil (MP3) jouées dans l'appel ; le client peut couper la parole
+◄── texte des réponses de Wakil, dit par la voix du serveur vocal ; le client peut couper la parole
 ```
 
 - **Appel reçu :** décroché en moins d'une seconde. Si le serveur vocal n'est pas en ligne, l'appel est refusé proprement (le client ne reste pas à attendre).
@@ -196,7 +190,7 @@ serveur vocal ──(PCM 16 kHz, WebSocket /voice/ws)──► CallDO ──► 
 2. **Le serveur vocal**, au choix. Il n'ouvre aucun port (le son part en UDP sortant) :
    - **sur un PC, gratuit, pour essayer** : voir [`voix/README.md`](voix/README.md) (`node src/preparer.js` crée les réglages et copie le secret pour l'étape 1, puis `node src/server.js`). Les appels marchent tant que le PC est allumé ;
    - **sur un VPS Linux, jour et nuit** (par exemple Hetzner, environ 5 € par mois, ou l'offre gratuite « Always Free » d'Oracle Cloud) : à la création, donnez la clé SSH publique ; rangez dans GitHub `VPS_HOST` (l'adresse IP), `VPS_SSH_KEY` (la clé privée) et, si l'utilisateur n'est pas root, `VPS_USER` (par exemple `ubuntu`). Le workflow « Serveur vocal » teste puis installe tout (Docker compris).
-3. **La voix** : `ELEVENLABS_API_KEY` (voir plus haut). Au téléphone, une voix naturelle compte encore plus.
+3. **La voix** : rien à ajouter. Le serveur vocal l'installe (`node src/preparer.js` sur le PC, l'image Docker sur un VPS) et la fabrique lui-même (voir « La voix » plus haut).
 4. **Le webhook des appels** : Meta for Developers → l'application → WhatsApp → Configuration → champs du webhook : abonnez-vous à `calls` (en plus de `messages`).
 5. **Activer les appels sur le numéro** : application → Entreprises → la fiche → WhatsApp → « Activer les appels WhatsApp ». Meta demande en principe une limite de 2 000 messages par jour pour les appels ; les numéros de test en sont dispensés.
 6. Appelez le numéro depuis WhatsApp : Wakil décroche.
@@ -276,7 +270,7 @@ Le Worker sert aussi le site de présentation de Wakil (`public/index.html`), à
 - **« Embauchez Wakil »** : le site est le dossier d'embauche d'un commercial, dessiné avec les papiers du comptoir (carnet de bons à souches à l'encre carbone, bloc rose « message téléphonique », tampon rouge). Archivo pour l'imprimé, Kalam pour ce qui est écrit à la main ;
 - **le bon de commande qui se remplit tout seul** (haut de page) : quand il arrive à l'écran, le bon N° 0001 s'écrit à la main, le vocal du client tenu par un trombone, puis le tampon « CONFIRMÉE » tombe ;
 - **la fiche de poste** (horaires, missions, et ce qu'il ne fera jamais : inventer un prix, promettre une livraison sans vous…), **« Pendant votre absence »** (le défilement fait passer la nuit de 21:47 à 07:30 : les messages roses s'empilent, puis s'étalent sur le bureau à l'aube), **l'entretien** (« Présentez-vous » : Wakil parle avec la voix française de l'appareil, ses mots s'écrivent à la main en direct ; puis les questions d'entretien ouvrent le vrai chat), **l'embauche en trois étapes**, **le bulletin de paie** (le tarif), **la prise de poste** (lancement), **avant de signer** (questions), **le contrat de période d'essai** et le formulaire « être rappelé » en message rose ;
-- **Wakil en direct** : le chat de la page est Wakil lui-même (`wakil` dans `config/tenants.json`), qui présente l'offre aux patrons et peut jouer le rôle de leur assistant. Le bouton **Appeler Wakil** n'apparaît que lorsque la voix est prête (`call` dans `/chat/config`) ;
+- **Wakil en direct** : le chat de la page est Wakil lui-même (`wakil` dans `config/tenants.json`), qui présente l'offre aux patrons et peut jouer le rôle de leur assistant. Le bouton **Appeler Wakil** n'apparaît que lorsque le serveur vocal est relié (`call` dans `/chat/config`) ;
 - **l'inscription** (`/inscription`) mise en avant partout, avec les trois étapes : s'inscrire, saisir le code, recevoir les commandes ;
 - **le formulaire « être rappelé »** : chaque demande est gardée, et envoyée sur WhatsApp au numéro indiqué dans `config/wakil.json` (`ownerPhone`, avec `senderPhoneNumberId` = le Phone number ID qui envoie le message).
 

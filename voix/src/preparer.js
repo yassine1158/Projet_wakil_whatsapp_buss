@@ -1,8 +1,13 @@
-// Prépare le serveur vocal sur un PC (Windows, Mac ou Linux), une seule fois : « node src/preparer.js ».
-// Vérifie Node.js, ffmpeg et WebRTC, puis crée voix/.env avec un secret tout neuf (BRIDGE_SECRET),
-// copié dans le presse-papiers pour être collé dans GitHub. Le secret n'est jamais affiché.
+// Prépare le serveur vocal sur un PC (Windows, Mac ou Linux) : « node src/preparer.js », à relancer après chaque mise à jour.
+// Vérifie Node.js, ffmpeg et WebRTC, installe la voix du PC (Python, Piper et la voix française) et l'essaie,
+// puis crée voix/.env avec un secret tout neuf (BRIDGE_SECRET), copié dans le presse-papiers pour être collé
+// dans GitHub. Le secret n'est jamais affiché.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { ENV_FILE, prepareEnvFile } from "./config.js";
+import { defaultTtsCommand, downloadVoice, VENV_DIR, venvPython, VOIX_DIR } from "./installation.js";
+import { LocalVoice } from "./tts.js";
 
 const problems = [];
 if (Number(process.versions.node.split(".")[0]) < 22) {
@@ -22,6 +27,40 @@ if (problems.length) {
 }
 console.log("✓ Node.js, ffmpeg et WebRTC sont prêts.");
 
+// La voix du PC : Python 3.9 ou plus récent, Piper dans voix/.venv, puis la voix française.
+const python = findPython();
+if (!python) fail("Python 3.9 ou plus récent introuvable. Sous Windows : winget install -e --id Python.Python.3.12, puis fermez et rouvrez PowerShell.");
+if (!existsSync(venvPython())) {
+  const venv = spawnSync(python[0], [...python.slice(1), "-m", "venv", VENV_DIR], { stdio: "inherit" });
+  if (venv.error || venv.status !== 0) fail("L'environnement Python ne se crée pas (sous Debian ou Ubuntu : sudo apt install python3-venv).");
+}
+console.log("… Installation du moteur de voix (Piper), une à deux minutes…");
+const pip = spawnSync(venvPython(), ["-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", join(VOIX_DIR, "requirements.txt")], { stdio: "inherit" });
+if (pip.error || pip.status !== 0) {
+  fail("Le moteur de voix ne s'installe pas. Si cela continue : installez Python 3.12 (sous Windows : winget install -e --id Python.Python.3.12), supprimez le dossier voix/.venv, puis relancez node src/preparer.js.");
+}
+try {
+  await downloadVoice();
+} catch (err) {
+  fail(err.message);
+}
+console.log("✓ Voix française prête.");
+
+// Un essai, chronométré : au téléphone, Wakil doit répondre sans blanc.
+const voice = new LocalVoice({ command: defaultTtsCommand(), log: () => {} });
+let ms;
+try {
+  await voice.synthesize("Bonjour."); // chauffe
+  const start = performance.now();
+  await voice.synthesize("Bonjour, votre commande de deux sacs sera livrée demain matin.");
+  ms = Math.round(performance.now() - start);
+} catch (err) {
+  voice.stop();
+  fail(`La voix ne parle pas : ${err.message}`);
+}
+voice.stop();
+console.log(ms < 500 ? `✓ La voix parle : une phrase de 10 mots en ${ms} ms.` : `⚠ La voix est lente sur ce PC (${ms} ms pour 10 mots, il faudrait moins de 500 ms).`);
+
 const { secret, created } = prepareEnvFile(ENV_FILE);
 console.log(created ? `✓ Réglages créés, avec un secret tout neuf : ${ENV_FILE}` : `✓ Réglages déjà là, secret gardé : ${ENV_FILE}`);
 
@@ -32,6 +71,20 @@ console.log("  Dans GitHub : Settings → Secrets and variables → Actions → 
 console.log("  collez le secret, puis relancez « Mettre en ligne » dans l'onglet Actions.");
 console.log("Ensuite, démarrez le serveur vocal : node src/server.js");
 process.exit(0);
+
+function fail(message) {
+  console.error(`✗ ${message}`);
+  process.exit(1);
+}
+
+/** Python 3.9 ou plus récent. Sous Windows, le « py » de python.org passe avant « python », qui peut n'être que l'alias du Microsoft Store. */
+function findPython() {
+  const candidates = process.platform === "win32" ? [["py", "-3.12"], ["py", "-3"], ["python"]] : [["python3"], ["python"]];
+  return candidates.find(([command, ...args]) => {
+    const result = spawnSync(command, [...args, "-c", "import sys; print(sys.version_info >= (3, 9))"], { encoding: "utf8", timeout: 30000 });
+    return !result.error && result.status === 0 && result.stdout.trim() === "True";
+  });
+}
 
 /** Copie dans le presse-papiers, sans rien afficher. */
 function copyToClipboard(text) {
