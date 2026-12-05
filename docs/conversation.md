@@ -20,7 +20,7 @@ Une entreprise peut ajuster ce ton (tutoiement, vocabulaire du métier, produits
 | Client mécontent | Il le laisse s'exprimer, montre qu'il comprend, s'excuse du désagrément sans accuser personne, passe la main à l'équipe et dit ce qui va se passer | Méthode HEARD du Disney Institute : *Hear, Empathize, Apologize, Resolve, Diagnose* [8] |
 | Conclure sans forcer | Une seule étape suivante, claire ; s'il veut réfléchir, il respecte et laisse la porte ouverte | *SPIN Selling* : viser une « avancée » concrète plutôt que des techniques de pression pour conclure [5] |
 | Pas de manipulation | Pas de fausse urgence (« plus que 2 », « aujourd'hui seulement »), pas de pression, pas de dénigrement des concurrents | Pratiques trompeuses ou agressives, interdites par le droit de la consommation [10][11] |
-| La langue du client | Il répond dans la langue du client (règle déjà en place) | 76 % des acheteurs en ligne préfèrent acheter avec des informations dans leur langue [12] |
+| La langue du client | Il répond dans la langue du client ; en darija tunisienne dans la même écriture que lui (lettres arabes ou arabizi), en arabe standard à qui l'écrit | 76 % des acheteurs en ligne préfèrent acheter avec des informations dans leur langue [12] |
 
 Trois exemples de ton (« c'est trop cher », client fâché, « je vais réfléchir ») accompagnent la méthode. Ils sont volontairement neutres : aucun produit d'une entreprise n'y figure, ce que vérifie `test/playbook.test.ts`.
 

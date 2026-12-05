@@ -9,6 +9,7 @@ const TUNISIA = "216";
  */
 export function tenantLanguage(tenant: Pick<Tenant, "timezone" | "ownerPhone" | "defaultCountryCode" | "language">): Language {
   if (tenant.language) return tenant.language;
-  const tunisia = tenant.timezone === "Africa/Tunis" || tenant.defaultCountryCode === TUNISIA || tenant.ownerPhone.startsWith(TUNISIA);
+  // Une fiche ancienne peut ne pas avoir de numéro du patron.
+  const tunisia = tenant.timezone === "Africa/Tunis" || tenant.defaultCountryCode === TUNISIA || !!tenant.ownerPhone?.startsWith(TUNISIA);
   return tunisia ? "tn" : "fr";
 }
