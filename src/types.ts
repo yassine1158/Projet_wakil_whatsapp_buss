@@ -80,6 +80,8 @@ export interface Tenant {
   handoffHours?: number;
   /** Réponses vocales sur WhatsApp : au client qui envoie un vocal (par défaut), à tous, ou jamais. */
   voiceReplies?: VoiceReplies;
+  /** Langue des clients : « tn » (Tunisie : darja, arabe et français) ou « fr ». Sans réglage : voir tenantLanguage. */
+  language?: Language;
   /** Seulement pour une entreprise inscrite seule ; sans abonnement, Wakil répond sans limite. */
   subscription?: Subscription;
 }
@@ -97,6 +99,9 @@ export interface Subscription {
 
 export const VOICE_REPLIES = ["after-voice", "always", "never"] as const;
 export type VoiceReplies = (typeof VOICE_REPLIES)[number];
+
+export const LANGUAGES = ["fr", "tn"] as const;
+export type Language = (typeof LANGUAGES)[number];
 
 /** Produit tel qu'il est saisi ou importé (Excel, CSV, products.json). */
 export interface RawProduct {

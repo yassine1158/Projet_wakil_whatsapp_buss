@@ -1,6 +1,6 @@
 import { slugify } from "./catalog";
 import { normalizePhone } from "./engine";
-import { VOICE_REPLIES, type RawProduct, type Tenant } from "./types";
+import { LANGUAGES, VOICE_REPLIES, type RawProduct, type Tenant } from "./types";
 
 export const TENANT_ID_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const MAX_PRODUCTS = 500;
@@ -130,6 +130,7 @@ export function parseTenantInput(body: Record<string, unknown>, existing?: Tenan
   if (paymentInstructions === null) return { error: "too_long", field: "paymentInstructions" };
   const handoffHours = Math.min(72, Math.max(1, Math.round(Number(body.handoffHours) || 12)));
   const voiceReplies = VOICE_REPLIES.find((v) => v === body.voiceReplies);
+  const language = LANGUAGES.find((l) => l === body.language);
 
   return {
     id,
@@ -150,6 +151,7 @@ export function parseTenantInput(body: Record<string, unknown>, existing?: Tenan
     ...(instructions ? { instructions } : {}),
     handoffHours,
     ...(voiceReplies && voiceReplies !== "after-voice" ? { voiceReplies } : {}),
+    ...(language ? { language } : {}),
   };
 }
 

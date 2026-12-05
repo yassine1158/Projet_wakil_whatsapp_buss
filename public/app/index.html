@@ -1020,6 +1020,7 @@
               ${field("assistantName", "Nom de l'assistant", t.assistantName, 'maxlength="40"', "Le prénom que l'assistant donne aux clients.")}
               <label for="f-timezone">Fuseau horaire<select id="f-timezone" name="timezone">${tzs.map((z) => `<option ${z === t.timezone ? "selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
               ${field("defaultCountryCode", "Indicatif du pays", t.defaultCountryCode, 'inputmode="numeric" maxlength="4"', "Sans le +, par exemple 225 pour la Côte d'Ivoire.")}
+              <label for="f-language">Langue des clients<select id="f-language" name="language">${[["", "Automatique : darja en Tunisie, français ailleurs"], ["tn", "Tunisie : darja, arabe et français"], ["fr", "Français"]].map(([v, l]) => `<option value="${v}" ${v === (t.language || "") ? "selected" : ""}>${l}</option>`).join("")}</select><span class="hint">Ce que Wakil s'attend à entendre au téléphone. À l'écrit, il répond toujours dans la langue du client.</span></label>
             </div>
           </section>
 
@@ -1172,7 +1173,7 @@
       const body = {
         id: creating ? v("id").toLowerCase() : t.id,
         businessName: v("businessName"), assistantName: v("assistantName"), timezone: v("timezone"), defaultCountryCode: v("defaultCountryCode"),
-        ownerPhone: v("ownerPhone"), handoffHours: Number(v("handoffHours")), voiceReplies: v("voiceReplies"),
+        ownerPhone: v("ownerPhone"), handoffHours: Number(v("handoffHours")), voiceReplies: v("voiceReplies"), language: v("language"),
         info: { phone: v("info.phone"), email: v("info.email"), address: v("info.address"), hours: v("info.hours"), about: v("info.about") },
         catalog: mode === "table" ? { products: products.filter((p) => String(p.name || "").trim()) } : { productsUrl: v("catalog.productsUrl"), siteUrl: v("catalog.siteUrl"),
             ...(v("catalog.productsUrl") === t.catalog.productsUrl && t.catalog.assetBaseUrl ? { assetBaseUrl: t.catalog.assetBaseUrl } : {}) },
