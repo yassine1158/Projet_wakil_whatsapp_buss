@@ -122,7 +122,7 @@ export class PhoneCall {
 
   onCallerAudio({ samples, sampleRate, channelCount }) {
     if (!this.started || this.ended) return;
-    this.listener.push(toMono(samples, channelCount), sampleRate, this.player.playing);
+    this.listener.push(toMono(samples, channelCount), sampleRate, this.player.playing, this.player.level);
   }
 
   sendAudio(chunk) {
