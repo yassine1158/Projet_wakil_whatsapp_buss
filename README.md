@@ -154,15 +154,16 @@ Le bouton **Appeler** en haut du chat ouvre un appel : le visiteur parle comme a
 micro (16 kHz) ──► WebSocket /call?tenant=…&session=… ──► CallDO (un par appel)
                    fin de phrase repérée (silence de 0,7 s)
                    Deepgram Nova-3 (Workers AI) : voix → texte, Whisper en secours
+                   entreprise en Tunisie : en même temps, l'oreille tunisienne du PC (darja)
                    ConversationDO.chat : la même conversation que le chat écrit
                    voix du serveur vocal, phrase par phrase (MP3)
 ◄── heard / replies / audio / state      le chat affiche et joue la réponse
 ```
 
 - **Interrompre** : si le visiteur parle fort pendant que Wakil parle, Wakil se tait et l'écoute.
-- **Langue** : réglage « Langue des clients » de la fiche de l'entreprise. Automatique par défaut : « tn » (darja, arabe et français) pour une entreprise en Tunisie (fuseau Africa/Tunis, indicatif 216 ou numéro du patron), le français ailleurs. Au téléphone, l'oreille reste française pour l'instant : Nova-3 sur Workers AI ne connaît que 10 langues, sans l'arabe, et Whisper, qui le connaît, est trop lent pour un appel. Wakil répond en français à l'oral, la seule langue de sa voix d'aujourd'hui.
+- **Langue** : réglage « Langue des clients » de la fiche de l'entreprise. Automatique par défaut : « tn » (darja, arabe et français) pour une entreprise en Tunisie (fuseau Africa/Tunis, indicatif 216 ou numéro du patron), le français ailleurs. Au téléphone (appel WhatsApp ou bouton « Appeler »), une entreprise « tn » est écoutée par deux oreilles à la fois : celle du serveur vocal, qui entend la darija et ses mots français (le modèle LinTO, voir `voix/README.md`), et Nova-3 pour le français (Nova-3 sur Workers AI ne connaît que 10 langues, sans l'arabe ; Whisper, qui le connaît, est trop lent pour un appel). Quand l'écriture arabe domine dans ce qu'a entendu le PC, sa version passe d'abord, sinon celle de Nova-3 ; Wakil reçoit les deux, le chat et la console du serveur vocal affichent la première. Serveur vocal éteint, ancien ou trop lent (2 s plus la durée de la phrase) : Nova-3 seul. Le bouton 🎤 et les notes vocales WhatsApp restent écoutés par Workers AI. Wakil répond en français à l'oral, la seule langue de sa voix d'aujourd'hui.
 - **Raccrocher** : bouton rouge, ou automatiquement après 1 minute de silence, 40 phrases ou 10 minutes d'appel.
-- **Délais** : chaque échange envoie ses délais (transcription, réponse, premier son) ; ils apparaissent dans les journaux Cloudflare (« Appel : délais »). Mesuré sur Cloudflare le 19/11/2026 : Nova-3 transcrit une phrase en 0,3 à 0,4 s (Whisper prenait de 4 à 16 s) et Claude répond en 1,5 à 2,5 s. Le temps de la voix dépend du PC : `node src/preparer.js` le mesure (une phrase de 10 mots).
+- **Délais** : chaque échange envoie ses délais (transcription, réponse, premier son) ; ils apparaissent dans les journaux Cloudflare (« Appel : délais »). Mesuré sur Cloudflare le 19/11/2026 : Nova-3 transcrit une phrase en 0,3 à 0,4 s (Whisper prenait de 4 à 16 s) et Claude répond en 1,5 à 2,5 s. L'oreille tunisienne dépend du PC : sur 4 cœurs, 0,4 s pour une phrase de 1,6 s et 1,3 s pour 5 s (« Appel : Transcription du PC (darja) » dans les journaux ; `node src/preparer.js` la mesure aussi). Le temps de la voix dépend du PC : `node src/preparer.js` le mesure (une phrase de 10 mots).
 - **Protections** : sites autorisés, 20 ouvertures d'appel par minute et par adresse, 60 messages par jour et par visiteur (comme le chat).
 - `data-voice="off"` masque aussi ce bouton.
 

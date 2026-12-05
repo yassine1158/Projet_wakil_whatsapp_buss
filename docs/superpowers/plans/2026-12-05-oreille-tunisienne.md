@@ -18,11 +18,11 @@
 
 Tests LinTO (CC-BY-4.0), tenus à l'écart de l'entraînement des deux modèles, toutes les phrases, écriture normalisée (alef, ya, ta marbuta, ponctuation), CPU 4 cœurs :
 
-| Modèle | TunSwitchCS (300) | YouTube (179) | Apprendre le tunisien (116) | Téléchargement | Mémoire |
+| Modèle | TunSwitchCS (300) | YouTube (179) | Apprendre le tunisien (116) | Téléchargement | Mémoire (évaluation) |
 |---|---|---|---|---|---|
-| **LinTO ASR ar-tn 0.1, android-model (Kaldi, Vosk)** | **WER 20,0 %** | **37,2 %** | **22,0 %** | 158 Mo | ≈ 1 Go |
-| LinTO ASR ar-tn 0.1, vosk-model | 24,2 % | 38,9 % | 24,5 % | 517 Mo | ≈ 2 Go |
-| whisper-small-tunisian-derja-ct2 (int8) | 29,3 % | 54,2 % | 26,4 % | 234 Mo | ≈ 1,4 Go |
+| **LinTO ASR ar-tn 0.1, android-model (Kaldi, Vosk)** | **WER 20,0 %** | **37,2 %** | **22,0 %** | 166 Mo | ≈ 1 Go (moteur seul : 0,5 Go) |
+| LinTO ASR ar-tn 0.1, vosk-model | 24,2 % | 38,9 % | 24,5 % | 542 Mo | ≈ 2 Go |
+| whisper-small-tunisian-derja-ct2 (int8) | 29,3 % | 54,2 % | 26,4 % | 245 Mo | ≈ 1,4 Go |
 
 - Vitesse de l'android-model avec un seul `KaldiRecognizer` gardé d'une phrase à l'autre (son graphe reste chaud) : 384 ms pour une phrase de 1,6 s, 1 272 ms pour 5,2 s. Un nouveau recognizer par phrase coûtait 867 ms et 2 044 ms.
 - Il ne rend pas de confiance utile (1,0 pour chaque mot) : impossible de choisir une écoute par la confiance.

@@ -85,7 +85,7 @@ process.exit(0);
 
 /** Télécharge l'oreille tunisienne, puis l'essaie sur son exemple de darija, chronométrée : au téléphone, chaque seconde compte. */
 async function prepareEars() {
-  if (!earsInstalled()) console.log("… Oreille tunisienne : téléchargement du modèle de la darija (160 Mo), une seule fois…");
+  if (!earsInstalled()) console.log("… Oreille tunisienne : téléchargement du modèle de la darija (166 Mo), une seule fois…");
   await downloadEars();
   const sample = await readFile(join(EARS_DIR, TUNISIAN_EARS.sample.name));
   const ears = new LocalEars({ command: defaultSttCommand(), log: () => {} });
