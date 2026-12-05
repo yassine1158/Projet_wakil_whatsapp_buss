@@ -1,6 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
 import { loadCatalog } from "../catalog";
-import { tenantLanguage } from "../language";
 import { webConversation, whatsappConversation } from "../names";
 import { tenantById } from "../registry";
 import { speakerFor } from "../speech";
@@ -41,7 +40,7 @@ export class CallDO extends DurableObject<Env> {
     try {
       hint = (await loadCatalog(tenant)).products.map((p) => p.name).join(", ");
     } catch {}
-    const transcribe = callTranscriber(this.env.AI, hint, (message) => console.log("Appel :", message), tenantLanguage(tenant));
+    const transcribe = callTranscriber(this.env.AI, hint, (message) => console.log("Appel :", message));
     const speak = speakerFor(this.env);
 
     // Appel WhatsApp : même conversation que le fil WhatsApp du client (historique, commandes, numéro connu).

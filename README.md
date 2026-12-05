@@ -154,14 +154,13 @@ Le bouton **Appeler** en haut du chat ouvre un appel : le visiteur parle comme a
 micro (16 kHz) ──► WebSocket /call?tenant=…&session=… ──► CallDO (un par appel)
                    fin de phrase repérée (silence de 0,7 s)
                    Deepgram Nova-3 (Workers AI) : voix → texte, Whisper en secours
-                   (entreprise en Tunisie : darija, arabe et français, même mélangés)
                    ConversationDO.chat : la même conversation que le chat écrit
                    voix du serveur vocal, phrase par phrase (MP3)
 ◄── heard / replies / audio / state      le chat affiche et joue la réponse
 ```
 
 - **Interrompre** : si le visiteur parle fort pendant que Wakil parle, Wakil se tait et l'écoute.
-- **Langue** : réglage « Langue des clients » de la fiche de l'entreprise. Automatique par défaut : pour une entreprise en Tunisie (fuseau Africa/Tunis, indicatif 216 ou numéro du patron), Nova-3 écoute la darija, l'arabe et le français, même mélangés ; ailleurs, le français. Wakil répond encore en français à l'oral, la seule langue de sa voix d'aujourd'hui. Le journal Cloudflare note les langues reconnues (« langues : ar, fr »).
+- **Langue** : réglage « Langue des clients » de la fiche de l'entreprise. Automatique par défaut : « tn » (darja, arabe et français) pour une entreprise en Tunisie (fuseau Africa/Tunis, indicatif 216 ou numéro du patron), le français ailleurs. Au téléphone, l'oreille reste française pour l'instant : Nova-3 sur Workers AI ne connaît que 10 langues, sans l'arabe, et Whisper, qui le connaît, est trop lent pour un appel. Wakil répond en français à l'oral, la seule langue de sa voix d'aujourd'hui.
 - **Raccrocher** : bouton rouge, ou automatiquement après 1 minute de silence, 40 phrases ou 10 minutes d'appel.
 - **Délais** : chaque échange envoie ses délais (transcription, réponse, premier son) ; ils apparaissent dans les journaux Cloudflare (« Appel : délais »). Mesuré sur Cloudflare le 19/11/2026 : Nova-3 transcrit une phrase en 0,3 à 0,4 s (Whisper prenait de 4 à 16 s) et Claude répond en 1,5 à 2,5 s. Le temps de la voix dépend du PC : `node src/preparer.js` le mesure (une phrase de 10 mots).
 - **Protections** : sites autorisés, 20 ouvertures d'appel par minute et par adresse, 60 messages par jour et par visiteur (comme le chat).
