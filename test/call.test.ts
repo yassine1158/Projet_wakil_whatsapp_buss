@@ -228,6 +228,16 @@ describe("CallSession", () => {
     expect(sent.find((m) => m.type === "timing")).toMatchObject({ stt: expect.any(Number), brain: expect.any(Number) });
   });
 
+  it("affiche ce que l'oreille a retenu, et passe les deux écoutes à Wakil", async () => {
+    const both = "نحب تلاث مية كيس\n[Autre oreille] Nous habitons la mie qui suit";
+    const { call, sent, asked } = session({ transcribe: async () => ({ text: both, shown: "نحب تلاث مية كيس" }) });
+    call.start();
+    feed(call, concat(tone(1000), quiet(1000)));
+    await call.idle();
+    expect(asked).toEqual([both]);
+    expect(sent).toContainEqual({ type: "heard", text: "نحب تلاث مية كيس" });
+  });
+
   it("n'appelle pas le modèle quand la transcription est vide", async () => {
     const { call, sent, asked } = session({ transcribe: async () => "  " });
     call.start();

@@ -24,9 +24,15 @@ export type ServerMessage =
 
 export type ClientMessage = { type: "interrupt" } | { type: "bye" };
 
+/** Une phrase entendue par deux oreilles : `text` part vers Wakil, `shown` s'affiche (« heard »). Voir call/stt.ts. */
+export interface Heard {
+  text: string;
+  shown: string;
+}
+
 export interface CallDeps {
-  /** Son d'une phrase (WAV) → texte. */
-  transcribe: (wav: Uint8Array) => Promise<string>;
+  /** Son d'une phrase (WAV) → texte (ou, entendue deux fois, ce qui part vers Wakil et ce qui s'affiche). */
+  transcribe: (wav: Uint8Array) => Promise<string | Heard>;
   /** Texte du client → réponses de Wakil (même conversation que le chat écrit). */
   think: (text: string) => Promise<WebReply[]>;
   /** Texte → MP3 en base64, ou null. */
@@ -157,8 +163,11 @@ export class CallSession {
     deps.send({ type: "state", state: "thinking" });
 
     let text: string;
+    let shown: string;
     try {
-      text = (await deps.transcribe(pcm16ToWav(audio))).trim();
+      const heard = await deps.transcribe(pcm16ToWav(audio));
+      text = (typeof heard === "string" ? heard : heard.text).trim();
+      shown = typeof heard === "string" ? text : heard.shown.trim();
     } catch (err) {
       deps.log?.("Transcription de l'appel échouée", err);
       await this.say([NOT_HEARD], stopped, started);
@@ -171,7 +180,7 @@ export class CallSession {
       return;
     }
     if (this.ended) return;
-    deps.send({ type: "heard", text });
+    deps.send({ type: "heard", text: shown });
 
     const thinking = deps.now();
     let replies: WebReply[];

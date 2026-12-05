@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSystemPrompt, buildTurnContext } from "../src/prompt";
+import { OTHER_EAR } from "../src/call/stt";
 import type { Catalog, ConversationMeta, Tenant } from "../src/types";
 
 const tenant = { id: "t", businessName: "Boutique", assistantName: "Wakil", timezone: "Africa/Abidjan" } as unknown as Tenant;
@@ -37,6 +38,8 @@ describe("darja et arabe", () => {
       const prompt = buildSystemPrompt(tunisian, catalog, channel);
       expect(prompt).toContain("comprends-la comme un Tunisien");
       expect(prompt).toContain("réponds toujours en français");
+      expect(prompt).toContain(`« ${OTHER_EAR.trim()} »`);
+      expect(buildSystemPrompt(tenant, catalog, channel)).not.toContain(OTHER_EAR.trim());
       expect(buildSystemPrompt(tenant, catalog, channel)).not.toContain("comme un Tunisien");
     }
   });

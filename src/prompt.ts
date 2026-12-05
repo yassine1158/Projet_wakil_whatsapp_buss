@@ -9,7 +9,7 @@ const SPOKEN_CALL =
 
 /** Au téléphone, chez une entreprise en Tunisie : la darija arrive transcrite telle quelle. */
 const SPOKEN_DARJA =
-  "Au téléphone, les clients parlent souvent darija tunisienne, mêlée de mots français : leur phrase transcrite peut arriver en lettres arabes, en français ou les deux, avec des erreurs ; comprends-la comme un Tunisien, et fais confirmer ce qui compte (produit, quantité, lieu).";
+  "Au téléphone, les clients parlent souvent darija tunisienne, mêlée de mots français : leur phrase transcrite peut arriver en lettres arabes, en français ou les deux, avec des erreurs ; comprends-la comme un Tunisien, et fais confirmer ce qui compte (produit, quantité, lieu). Deux oreilles l'écoutent, l'une pour la darija, l'autre pour le français : la seconde écoute suit parfois, après « [Autre oreille] » ; garde la version qui a du sens, sans jamais parler de ces écoutes au client.";
 
 function spokenCall(language: Language): string {
   return language === "tn" ? `${SPOKEN_CALL} ${SPOKEN_DARJA}` : SPOKEN_CALL;

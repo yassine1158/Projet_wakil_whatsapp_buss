@@ -27,7 +27,9 @@ export type BridgeCommand =
   /** `reason` : pourquoi Wakil raccroche, affiché par le serveur vocal (un refus de Meta, par exemple). */
   | { type: "hangup"; callId: string; reason?: string }
   /** La voix de Wakil, fabriquée par le PC : MP3 pour le site, OGG pour une note vocale WhatsApp. Réponse { audio } en base64. */
-  | { type: "speak"; text: string; format: AudioFormat };
+  | { type: "speak"; text: string; format: AudioFormat }
+  /** Une phrase d'appel (WAV en base64) pour l'oreille tunisienne du PC, qui entend la darija. Réponse { text }. */
+  | { type: "transcribe"; audio: string };
 
 /** Un appel en cours, gardé pour pouvoir raccrocher chez Meta quand le serveur vocal le termine. */
 export interface ActiveCall extends CallRoom {
@@ -65,7 +67,7 @@ export class VoiceBridgeDO extends DurableObject<Env> {
   }
 
   /** Envoie un ordre et attend la réponse du serveur vocal. */
-  async command(command: BridgeCommand, timeoutMs = COMMAND_TIMEOUT_MS): Promise<{ sdp?: string; audio?: string }> {
+  async command(command: BridgeCommand, timeoutMs = COMMAND_TIMEOUT_MS): Promise<{ sdp?: string; audio?: string; text?: string }> {
     const socket = this.ctx.getWebSockets("bridge")[0];
     if (!socket) throw new Error("Serveur vocal déconnecté");
     const id = crypto.randomUUID();

@@ -5,8 +5,10 @@ import { tenantById } from "../registry";
 import { speakerFor } from "../speech";
 import type { Env } from "../types";
 import { VOICE_PREFIX } from "../voice";
+import { tenantLanguage } from "../language";
 import { binaryMessage } from "./audio";
-import { callTranscriber } from "./stt";
+import { voiceBridge } from "./bridge";
+import { callTranscriber, pcEar } from "./stt";
 import { phoneGreeting } from "./greeting";
 import { CallSession, type ClientMessage, type ServerMessage } from "./session";
 
@@ -40,7 +42,9 @@ export class CallDO extends DurableObject<Env> {
     try {
       hint = (await loadCatalog(tenant)).products.map((p) => p.name).join(", ");
     } catch {}
-    const transcribe = callTranscriber(this.env.AI, hint, (message) => console.log("Appel :", message));
+    // Entreprise en Tunisie : l'oreille tunisienne du PC écoute aussi, pour la darija que Nova-3 n'entend pas.
+    const tunisian = tenantLanguage(tenant) === "tn" ? pcEar(voiceBridge(this.env)) : undefined;
+    const transcribe = callTranscriber(this.env.AI, hint, (message) => console.log("Appel :", message), tunisian);
     const speak = speakerFor(this.env);
 
     // Appel WhatsApp : même conversation que le fil WhatsApp du client (historique, commandes, numéro connu).
