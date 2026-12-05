@@ -18,6 +18,27 @@ const MAX_SPOKEN = 600;
 const SESSION_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const ARABIC_LETTER = /\p{Script=Arabic}/u;
 
+/** Un ordinal français (2e, 1er, 3eme) : pas de l'arabizi. */
+const ORDINAL = /^\d+(?:e|er|re|ere|eme|nd|nde)s?$/i;
+
+/**
+ * Un mot en arabizi, la darija écrite en lettres latines avec des chiffres pour les sons arabes : « n7ebb », « ta3tik »,
+ * « 3aslema », « mta3 ». Les mesures (25kg, 3m), les références (HA12, B25) et les ordinaux n'en sont pas.
+ */
+function arabiziWord(word: string): boolean {
+  if (ORDINAL.test(word)) return false;
+  return (
+    /^[a-z]+[2-9]+[a-z]+$/i.test(word) || // n7ebb, ta3tik
+    /^[2-9](?=[a-z]*[aeiouy])[a-z]{2,}$/i.test(word) || // 3aslema, 9adech (une mesure comme 5kg n'a pas de voyelle)
+    /^[a-z]{2,}[2-9]$/.test(word) // mta3, ma3 (en minuscules : HA3 est une référence)
+  );
+}
+
+/** Une phrase en lettres arabes, ou avec un mot en arabizi : la voix française ne sait pas la dire. */
+function notFrench(sentence: string): boolean {
+  return ARABIC_LETTER.test(sentence) || (sentence.match(/[A-Za-z0-9]+/g) ?? []).some(arabiziWord);
+}
+
 /** Transforme une réponse écrite en texte facile à dire : sans émoji, liens ni mise en forme. */
 export function speakable(text: string): string {
   let out = text
@@ -42,11 +63,12 @@ export function speakable(text: string): string {
     .replace(/\s+([.,])/g, "$1")
     .replace(/\s{2,}/g, " ")
     .trim();
-  // La voix du PC ne parle que français : une phrase en lettres arabes serait épelée lettre par lettre.
-  if (ARABIC_LETTER.test(out)) {
+  // La voix du PC ne parle que français : une phrase en lettres arabes serait épelée lettre par lettre, et une phrase
+  // en arabizi lue de travers.
+  if (notFrench(out)) {
     out = out
       .split(/(?<=[.!?…؟])\s+/)
-      .filter((sentence) => !ARABIC_LETTER.test(sentence))
+      .filter((sentence) => !notFrench(sentence))
       .join(" ");
   }
   if (out.length > MAX_SPOKEN) {

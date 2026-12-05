@@ -31,6 +31,15 @@ describe("speakable", () => {
     expect(speakable("مرحبا بيك! Le sac coûte 25 dinars.\nشنوة تحب؟")).toBe("Le sac coûte 25 dinars.");
     expect(speakable("مرحبا بيك، شنوة تحب؟")).toBe("");
   });
+
+  it("laisse aussi de côté les phrases en arabizi (la darija en lettres latines et chiffres), que la voix française lirait de travers", () => {
+    expect(speakable("3aslema! Le sac coûte 25 dinars.\nN7ebb na3ref win t7eb tetsalem ?")).toBe("Le sac coûte 25 dinars.");
+    expect(speakable("Ahla bik, chnowa t7eb ?")).toBe("");
+    expect(speakable("Le prix mta3 el ciment ?")).toBe("");
+    // Mesures, ordinaux et références de produits ne sont pas de l'arabizi : la phrase est dite.
+    const french = "Il vous faut 25kg, du fer HA12, du béton B25 et 3 m de tube 2e choix, livraison au 3eme étage.";
+    expect(speakable(french)).toBe(french);
+  });
 });
 
 function setup(options: { transcript?: string; reply?: string; transcribeFails?: boolean; speakFails?: boolean; limited?: boolean } = {}) {
