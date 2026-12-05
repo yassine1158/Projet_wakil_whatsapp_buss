@@ -22,7 +22,8 @@ export interface EndpointerOptions {
 const DEFAULTS: EndpointerOptions = {
   sampleRate: CALL_SAMPLE_RATE,
   frameMs: 20,
-  startFrames: 8,
+  // 100 ms de son sur 200 : une réponse courte (« Trois cents sacs. ») a des creux entre ses syllabes.
+  startFrames: 5,
   windowFrames: 10,
   endSilenceMs: 700,
   trailMs: 200,
@@ -30,6 +31,11 @@ const DEFAULTS: EndpointerOptions = {
   preRollMs: 300,
   minLevel: 400,
 };
+
+/** En dessous (-50 dBFS), c'est toujours du silence : le bruit de fond l'apprend, même parti de zéro. */
+const SILENCE_LEVEL = 100;
+/** Hausse du bruit de fond par trame quand le son reste au-dessus du silence connu : environ 1,3 dB par seconde. */
+const FLOOR_RISE = 1.003;
 
 export type EndpointEvent = { type: "start" } | { type: "end"; audio: Int16Array };
 
@@ -77,7 +83,11 @@ export class Endpointer {
     const voiced = level > Math.max(this.o.minLevel, this.floor * 3);
 
     if (!this.inSpeech) {
-      if (!voiced) this.floor = this.floor * 0.9 + level * 0.1;
+      // Le bruit de fond n'apprend que du silence : les syllabes faibles d'une phrase (le « tr » de « trois »,
+      // les creux entre les mots) relevaient le seuil avant même qu'elle soit repérée, et la phrase entière était perdue.
+      // S'il monte pour de bon (le client entre dans un marché), le seuil le suit lentement.
+      if (level < Math.max(this.floor * 2, SILENCE_LEVEL)) this.floor = this.floor * 0.9 + level * 0.1;
+      else this.floor *= FLOOR_RISE;
       this.recent.push({ samples, voiced });
       const keep = Math.max(this.o.windowFrames, Math.round(this.o.preRollMs / this.o.frameMs));
       if (this.recent.length > keep) this.recent.shift();

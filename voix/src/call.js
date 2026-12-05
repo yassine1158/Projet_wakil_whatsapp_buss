@@ -1,15 +1,11 @@
 import wrtc from "@roamhq/wrtc";
 import WebSocket from "ws";
-import { decodeMp3, Downsampler, level, Player, resample, RTC_RATE, toMono } from "./audio.js";
+import { decodeMp3, Player, resample, RTC_RATE, toMono } from "./audio.js";
+import { CallerListener } from "./listener.js";
 
 const { RTCPeerConnection, nonstandard } = wrtc;
 const { RTCAudioSink, RTCAudioSource } = nonstandard;
 
-/** Voix assez forte, assez longtemps, pour couper la parole à Wakil (mêmes réglages que le site). */
-const BARGE_LEVEL = 0.06;
-const BARGE_SECONDS = 0.3;
-/** Pendant que Wakil parle, on garde les 500 dernières ms du client : le début de sa phrase s'il coupe la parole. */
-const BACKLOG = 5;
 /** Garde-fou : aucun appel ne dépasse 15 minutes (Wakil raccroche lui-même à 10). */
 const MAX_CALL_MS = 15 * 60_000;
 /** Coupure du réseau : on raccroche si elle dure plus de 10 s. */
@@ -42,11 +38,9 @@ export class PhoneCall {
     this.player = new Player((samples) =>
       this.source.onData({ samples, sampleRate: RTC_RATE, bitsPerSample: 16, channelCount: 1, numberOfFrames: samples.length }),
     );
-    this.down = new Downsampler();
+    this.listener = new CallerListener({ send: (chunk) => this.sendAudio(chunk), interrupt: () => this.interrupt() });
     this.sink = null;
     this.ws = null;
-    this.backlog = [];
-    this.loud = 0;
     this.muted = false;
     /** Nombre de coupures de parole : une phrase arrivée avant la dernière coupure n'est plus dite. */
     this.cuts = 0;
@@ -128,42 +122,24 @@ export class PhoneCall {
 
   onCallerAudio({ samples, sampleRate, channelCount }) {
     if (!this.started || this.ended) return;
-    const mono = toMono(samples, channelCount);
-    for (const chunk of this.down.push(mono, sampleRate)) {
-      if (this.player.playing) {
-        this.backlog.push(chunk);
-        if (this.backlog.length > BACKLOG) this.backlog.shift();
-      } else {
-        this.backlog = []; // ce qu'on a entendu pendant que Wakil parlait : son écho, pas le client
-        this.sendAudio(chunk);
-      }
-    }
-    if (this.player.playing) {
-      const seconds = mono.length / sampleRate;
-      this.loud = level(mono) > BARGE_LEVEL ? this.loud + seconds : Math.max(0, this.loud - seconds);
-      if (this.loud > BARGE_SECONDS) this.interrupt();
-    }
+    this.listener.push(toMono(samples, channelCount), sampleRate, this.player.playing, this.player.level);
   }
 
   sendAudio(chunk) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
   }
 
-  /** Le client coupe la parole : Wakil se tait et écoute (son début de phrase est renvoyé). */
+  /** Le client coupe la parole : Wakil se tait et écoute (l'oreille renvoie ensuite le début de sa phrase). */
   interrupt() {
     this.player.clear();
-    this.loud = 0;
     this.muted = true; // les phrases encore en route sont ignorées jusqu'au prochain état envoyé par Wakil…
     this.cuts++; // …et celles qui attendent leur tour ne seront pas dites
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: "interrupt" }));
-      for (const chunk of this.backlog) this.sendAudio(chunk);
-    }
-    this.backlog = [];
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "interrupt" }));
   }
 
   onWakil(message) {
     if (message.type === "state") this.muted = false;
+    else if (message.type === "heard" && typeof message.text === "string") this.log(`Appel ${this.callId} : entendu « ${message.text} »`);
     else if (message.type === "say" && typeof message.text === "string") this.play(() => this.speak(message.text), "voix du PC indisponible");
     else if (message.type === "audio" && typeof message.data === "string") this.play(() => decodeMp3(Buffer.from(message.data, "base64")), "son illisible");
     else if (message.type === "end") this.endAfterDrain(message.reason || "fin");

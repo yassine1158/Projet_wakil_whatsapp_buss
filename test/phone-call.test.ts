@@ -46,6 +46,15 @@ describe("règles des appels WhatsApp dans le prompt", () => {
     expect(buildSystemPrompt(tenant, catalog, "web")).toContain("ne te présente pas une deuxième fois. Un message qui commence par [Appel vocal]");
   });
 
+  it("au téléphone, redit chaque quantité avec son produit et attend le « oui » du client, sur les deux canaux", () => {
+    // La transcription peut entendre « cent » pour « trois cents » : le client corrige tout de suite.
+    for (const channel of ["whatsapp", "web"] as const) {
+      expect(buildSystemPrompt(tenant, catalog, channel)).toContain(
+        "dès que le client donne une quantité, redis-la avec le produit (« trois cents sacs de ciment, c'est bien ça ? ») et attends son « oui » avant de continuer",
+      );
+    }
+  });
+
   it("fait répondre en français à l'oral, sur les deux canaux : la voix de Wakil ne parle que français", () => {
     for (const channel of ["whatsapp", "web"] as const) {
       expect(buildSystemPrompt(tenant, catalog, channel)).toContain("réponds toujours en français, même si le client parle darija ou une autre langue");

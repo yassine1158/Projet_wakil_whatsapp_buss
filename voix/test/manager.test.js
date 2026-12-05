@@ -1,5 +1,5 @@
-// Ordres du Worker au serveur vocal : la raison d'un raccrochage s'affiche (par exemple un refus de Meta),
-// et la voix du PC fabrique les notes vocales (OGG) et les réponses parlées du site (MP3).
+// Ordres du Worker au serveur vocal : la raison d'un raccrochage s'affiche (par exemple un refus de Meta), tout comme
+// ce que Wakil a entendu pendant un appel, et la voix du PC fabrique les notes vocales (OGG) et les réponses parlées du site (MP3).
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { decodeMp3 } from "../src/audio.js";
@@ -13,6 +13,16 @@ it("affiche pourquoi Wakil raccroche", async () => {
   await manager.handle({ type: "hangup", callId: "wacid.X", reason: "Meta a refusé de décrocher : Invalid parameter (HTTP 400, code 100)" });
   await manager.handle({ type: "hangup", callId: "wacid.Y" });
   assert.deepEqual(lines, ["Appel wacid.X : Meta a refusé de décrocher : Invalid parameter (HTTP 400, code 100)"]);
+});
+
+it("affiche ce que Wakil a entendu du client pendant un appel", () => {
+  // Pour vérifier sur le PC que Wakil a bien compris (« trois cents », pas « cent »).
+  const lines = [];
+  const manager = new CallManager({ iceServers: [] }, (message) => lines.push(message), () => {});
+  const call = manager.create("wacid.Z", null);
+  call.onWakil({ type: "heard", text: "Trois cents sacs de ciment." });
+  call.end("test", false);
+  assert.ok(lines.includes("Appel wacid.Z : entendu « Trois cents sacs de ciment. »"), lines.join("\n"));
 });
 
 it("fabrique la voix demandée par Wakil, en note vocale OGG ou en MP3", async () => {

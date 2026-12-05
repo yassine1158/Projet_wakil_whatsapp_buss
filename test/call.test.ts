@@ -34,6 +34,39 @@ const concat = (...parts: Int16Array[]) => {
   return out;
 };
 
+/** Niveau efficace d'un son à `db` dBFS. */
+const dbfs = (db: number) => 32768 * 10 ** (db / 20);
+
+/**
+ * « Trois cents sacs. » dit par la voix du PC : niveau relevé toutes les 20 ms (1 = niveau moyen de la parole).
+ * Les syllabes et les creux entre elles sont ceux d'une vraie voix, pas ceux d'un sinus continu.
+ */
+const TROIS_CENTS_SACS = [
+  0.167, 0.284, 0.236, 0.162, 0.176, 1.345, 3.087, 1.382, 2.389, 1.35, 0.414, 0.521, 0.388, 0.32, 0.228, 0.989,
+  1.113, 1.093, 0.976, 0.6, 0.34, 0.355, 0.301, 0.273, 0.16, 0.69, 1.146, 1.382, 1.135, 0.831, 0.579, 0.246,
+];
+
+/** Une phrase aux niveaux relevés, dite à `db` dBFS. */
+function spoken(levels: number[], db: number): Int16Array {
+  const out = new Int16Array(levels.length * FRAME);
+  for (let i = 0; i < out.length; i++) {
+    const amplitude = levels[Math.floor(i / FRAME)] * dbfs(db) * Math.SQRT2;
+    out[i] = Math.round(amplitude * Math.sin((2 * Math.PI * 250 * i) / CALL_SAMPLE_RATE));
+  }
+  return out;
+}
+
+/** Ajoute un bruit de fond régulier (bruit blanc, toujours le même) de `db` dBFS. */
+function withNoise(samples: Int16Array, db: number): Int16Array {
+  let seed = 1;
+  const peak = dbfs(db) * Math.sqrt(3);
+  return samples.map((s) => Math.max(-32768, Math.min(32767, Math.round(s + ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * peak))));
+}
+
+const silence = (ms: number) => new Int16Array((CALL_SAMPLE_RATE * ms) / 1000);
+/** Le client répond « Trois cents sacs. » à `db` dBFS, entre deux silences. */
+const shortAnswer = (db: number) => concat(silence(800), spoken(TROIS_CENTS_SACS, db), silence(1500));
+
 describe("audio", () => {
   it("emballe du PCM 16 bits en WAV lisible", () => {
     const wav = pcm16ToWav(new Int16Array([0, 1000, -1000]));
@@ -81,6 +114,39 @@ describe("Endpointer", () => {
     const ep = new Endpointer();
     const events = feed(ep, concat(tone(800), quiet(300), tone(800), quiet(1000))) as { type: string }[];
     expect(events.map((e) => e.type)).toEqual(["start", "end"]);
+  });
+
+  it("entend une réponse courte dite un peu bas, dans une pièce calme", () => {
+    // Avant : le seuil montait avec les creux de la phrase elle-même, et la réponse entière était perdue.
+    const events = feed(new Endpointer(), withNoise(shortAnswer(-30), -50)) as { type: string; audio?: Int16Array }[];
+    expect(events.map((e) => e.type)).toEqual(["start", "end"]);
+    expect(events[1].audio!.length).toBeGreaterThanOrEqual(TROIS_CENTS_SACS.length * FRAME);
+  });
+
+  it("entend une réponse courte d'un client qui parle doucement", () => {
+    const events = feed(new Endpointer(), shortAnswer(-36)) as { type: string }[];
+    expect(events.map((e) => e.type)).toEqual(["start", "end"]);
+  });
+
+  it("entend une réponse courte malgré un bruit de fond marqué", () => {
+    const events = feed(new Endpointer(), withNoise(shortAnswer(-26), -42)) as { type: string }[];
+    expect(events.map((e) => e.type)).toEqual(["start", "end"]);
+  });
+
+  it("garde le tout début de la réponse (« trois »), avant même qu'elle soit repérée", () => {
+    const answer = withNoise(shortAnswer(-30), -50);
+    const events = feed(new Endpointer(), answer) as { type: string; audio?: Int16Array }[];
+    const audio = events.find((e) => e.type === "end")?.audio;
+    // La phrase rendue commence avant la première syllabe : on retrouve son début tel quel dans l'enregistrement.
+    const head = audio?.subarray(0, 64);
+    const start = head ? answer.findIndex((_, i) => head.every((s, k) => answer[i + k] === s)) : -1;
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(start).toBeLessThanOrEqual((CALL_SAMPLE_RATE * 800) / 1000);
+  });
+
+  it("n'entend rien dans un bruit de fond continu, même marqué", () => {
+    expect(feed(new Endpointer(), withNoise(silence(5000), -42))).toEqual([]);
+    expect(feed(new Endpointer(), withNoise(silence(5000), -50))).toEqual([]);
   });
 
   it("coupe une phrase trop longue", () => {

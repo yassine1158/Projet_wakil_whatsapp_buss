@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { decodeMp3, encodeAudio, level, resample } from "../src/audio.js";
+import { decodeMp3, encodeAudio, level, Player, resample, RTC_FRAME } from "../src/audio.js";
 
 const tone = (rate, n) => Int16Array.from({ length: n }, (_, i) => Math.round(10000 * Math.sin((2 * Math.PI * 440 * i) / rate)));
 const codec = (file) =>
@@ -30,4 +30,16 @@ it("emballe la voix en MP3 pour le site, et en OGG/Opus pour les notes vocales",
     assert.ok(Math.abs(back.length / 48000 - 0.5) < 0.1, `${back.length / 48000} s`);
     assert.ok(level(back) > 0.1);
   }
+});
+
+it("dit le niveau de ce que Wakil fait entendre, trame par trame, et 0 quand il se tait", () => {
+  // L'oreille du PC compare ce niveau à ce qu'elle entend, pour reconnaître l'écho de la voix de Wakil.
+  const player = new Player(() => {});
+  const voice = tone(48000, RTC_FRAME * 2);
+  player.enqueue(voice);
+  player.nextFrame();
+  assert.equal(player.level, level(voice.subarray(0, RTC_FRAME)));
+  player.nextFrame();
+  player.nextFrame(); // plus rien à dire : du silence
+  assert.equal(player.level, 0);
 });

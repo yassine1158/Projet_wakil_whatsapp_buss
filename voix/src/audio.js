@@ -123,6 +123,8 @@ export class Player {
     this.timer = null;
     this.sent = 0;
     this.startedAt = 0;
+    /** Niveau de la dernière trame jouée (0 à 1) : ce que Wakil fait entendre en ce moment. */
+    this.level = 0;
   }
 
   get playing() {
@@ -185,6 +187,7 @@ export class Player {
         this.offset = 0;
       }
     }
+    this.level = level(out);
     return out;
   }
 }
