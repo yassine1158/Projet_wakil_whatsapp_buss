@@ -42,9 +42,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Voix du PC (Piper et la voix française)
+      - name: Voix et oreille du PC (Piper, la voix française, Vosk et le modèle de la darija)
         run: python -m venv .venv && .venv/bin/pip install -r requirements.txt && node src/telecharger-voix.js
-      - name: Appel de bout en bout (faux WhatsApp, faux Wakil) et vraie voix
+      - name: Appel de bout en bout (faux WhatsApp, faux Wakil), vraie voix et vraie oreille
         run: npm test
 
   installer:

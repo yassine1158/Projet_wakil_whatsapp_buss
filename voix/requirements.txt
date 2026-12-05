@@ -1,2 +1,5 @@
-# Le moteur de voix du PC, installé dans voix/.venv par « node src/preparer.js » (et par le Dockerfile).
+# Les moteurs du PC, installés dans voix/.venv par « node src/preparer.js » (et par le Dockerfile).
+# La voix : Piper.
 piper-tts==1.9.0
+# L'oreille tunisienne (la darija au téléphone) : Vosk lit le modèle LinTO. Pas de version pour Mac : là, Wakil entend en français.
+vosk==0.3.45; sys_platform != "darwin"
