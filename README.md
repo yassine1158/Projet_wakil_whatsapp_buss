@@ -9,17 +9,19 @@ Clients : **SICAR SARL** (carrière) et **SANA** (nutrition animale et élevage,
 À l'adresse `https://wakil-whatsapp.<votre-compte>.workers.dev/app/`, sur ordinateur ou téléphone. Deux sortes de connexion :
 
 - **l'administrateur de Wakil** (identifiant `admin`, mot de passe `ADMIN_PASSWORD`) voit toutes les entreprises, les demandes et la page **Entreprises** ;
-- **le patron d'une entreprise** (identifiant = celui de son entreprise, mot de passe donné par l'administrateur) ne voit que son entreprise : accueil, conversations, commandes, essai, réglages.
+- **le patron d'une entreprise** (identifiant = celui de son entreprise, mot de passe donné par l'administrateur) ne voit que son entreprise : accueil, conversations, commandes, résultats, essai, réglages.
 
 | Onglet | Ce que vous y faites |
 |---|---|
 | **Accueil** | Ce qui demande votre attention : commandes à traiter, clients qui attendent l'équipe |
 | **Conversations** | Tout ce que les clients ont écrit et ce que Wakil a répondu. **Prendre la main** (Wakil se tait), **Rendre à Wakil**, **répondre au client** sur WhatsApp depuis l'application |
 | **Commandes** | Confirmer, marquer livrée, annuler ; écrire au client |
+| **Résultats** | Sur 7 ou 30 jours : la part des conversations menées par Wakil seul, les commandes prises, les passages au patron, le temps de réponse habituel. Seulement ce que Wakil a noté (depuis la mise en service de cet onglet), rien d'estimé |
 | **Tester** | Parler à votre assistant comme un client, avant vos clients. Rien n'est enregistré, personne n'est prévenu |
 | **Réglages** | Le numéro WhatsApp relié, la ligne du chat à copier, le catalogue que Wakil connaît |
 | **Demandes** (admin) | Les entreprises qui ont rempli « Essayer Wakil » sur le site de Wakil |
 | **Entreprises** (admin) | Créer et modifier les entreprises clientes, sans toucher au code (voir plus bas) |
+| **Studio** (admin) | Enregistrer, depuis un téléphone, les phrases en darija qui serviront à fabriquer la voix tunisienne (voir plus bas) |
 
 Pour l'activer : `ADMIN_PASSWORD` dans les secrets (choisissez un mot de passe long). Il sert aussi à signer les connexions : le changer déconnecte tous les appareils, patrons compris.
 

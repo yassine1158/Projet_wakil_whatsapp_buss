@@ -266,6 +266,9 @@
            padding: 12px 18px; border-radius: 999px; font-weight: 700; box-shadow: 0 12px 30px -10px rgba(0,0,0,.5); max-width: calc(100vw - 32px); }
   @media (min-width: 900px) { .toast { bottom: 28px; } }
   .loading { color: var(--muted); padding: 30px 0; text-align: center; }
+  /* Résultats */
+  .results-help ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
+  .results-help b { color: var(--ink); }
   /* Studio */
   .studio #st-text { width: 100%; font: 600 clamp(22px, 5.6vw, 30px)/1.6 system-ui, "Noto Naskh Arabic", "Segoe UI", sans-serif; text-align: right; padding: 14px 16px; }
   .st-progress { font-size: 14px; }
@@ -309,6 +312,7 @@
     <symbol id="i-building" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20"/><path d="M8 8h3M8 12h3M8 16h3" stroke-linecap="round"/></g></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></g></symbol>
   </defs>
 </svg>
@@ -417,6 +421,7 @@
     { id: "accueil", label: "Accueil", icon: "i-home" },
     { id: "conversations", label: "Conversations", short: "Messages", icon: "i-chat" },
     { id: "commandes", label: "Commandes", icon: "i-box" },
+    { id: "resultats", label: "Résultats", icon: "i-chart" },
     { id: "tester", label: "Tester", icon: "i-spark" },
     { id: "fiche", label: "Mon entreprise", icon: "i-building", patron: true },
     { id: "reglages", label: "Réglages", icon: "i-gear" },
@@ -1424,6 +1429,48 @@
     }));
   }
 
+  /* ---------- Résultats ---------- */
+  // Ce que Wakil a fait pendant la période, tel qu'il l'a noté : rien d'estimé, rien d'inventé.
+  async function viewResultats() {
+    const days = Number(store.get("results-days")) === 30 ? 30 : 7;
+    main().innerHTML = `<div class="view"><div class="head"><div><h1>Résultats</h1></div></div><div class="loading">Chargement…</div></div>`;
+    const r = await api(withTenant(`results?days=${days}`));
+    const duration = (ms) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
+    const day = (ms) => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+    const alone = r.conversations ? Math.round((100 * r.wakilAlone) / r.conversations) : null;
+    const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+    const intro = !r.since
+      ? `<div class="card notice">${icon("i-chart")}<div><b>Les chiffres arrivent avec les prochaines conversations.</b><span>Wakil note chacune de ses réponses depuis la mise en service de cette page : les conversations plus anciennes ne sont pas comptées.</span></div></div>`
+      : r.since > r.from ? `<p class="note">Conversations et temps de réponse notés depuis le ${day(r.since)} : la période n'est pas encore complète.</p>` : "";
+    main().innerHTML = `
+      <div class="view">
+        <div class="head">
+          <div><h1>Résultats</h1><p class="muted">Ce que Wakil a fait pour ${esc(tenantInfo().businessName)} ces ${days} derniers jours.</p></div>
+          <div class="seg" role="group" aria-label="Période">
+            <button type="button" data-days="7" aria-pressed="${days === 7}">7 jours</button>
+            <button type="button" data-days="30" aria-pressed="${days === 30}">30 jours</button>
+          </div>
+        </div>
+        ${intro}
+        <div class="stats">
+          <div class="stat ${alone !== null ? "hot" : ""}"><b>${alone === null ? "—" : `${alone} %`}</b><span>des conversations menées par Wakil seul${r.conversations ? ` (${r.wakilAlone} sur ${r.conversations})` : ""}</span></div>
+          <div class="stat"><b>${r.orders.count}</b><span>${r.orders.count > 1 ? "commandes prises" : "commande prise"} par Wakil${r.orders.count ? `, dont ${r.orders.confirmed} confirmée${r.orders.confirmed > 1 ? "s" : ""} ou livrée${r.orders.confirmed > 1 ? "s" : ""}` : ""}</span></div>
+          <div class="stat"><b>${r.handoffs}</b><span>${r.handoffs > 1 ? "passages" : "passage"} au patron : Wakil a demandé un conseiller</span></div>
+          <div class="stat"><b>${r.response ? duration(r.response.medianMs) : "—"}</b><span>${r.response ? `pour répondre, d'habitude ; 9 réponses sur 10 en moins de ${duration(r.response.p90Ms)}` : "pour répondre : pas encore de réponse notée"}</span></div>
+        </div>
+        <section class="card results-help">
+          <h2>Comment lire ces chiffres</h2>
+          <ul>
+            <li><b>Menées par Wakil seul</b> : Wakil a répondu, sans passer la main, et l'équipe n'est pas intervenue pendant la période.</li>
+            <li><b>Passages au patron</b> : Wakil a jugé qu'un conseiller devait prendre le relais (réclamation, demande particulière…). L'équipe est aussi intervenue d'elle-même dans ${plural(r.teamTookOver, "conversation", "conversations")}.</li>
+            <li><b>Temps de réponse</b> : du premier message du client à la première réponse de Wakil, attente des messages groupés comprise. La moitié des réponses partent plus vite que ce chiffre${r.response ? ` (${plural(r.response.count, "réponse notée", "réponses notées")})` : ""}.</li>
+            <li><b>Commandes</b> : prises par Wakil pendant la période, sans les commandes annulées.</li>
+          </ul>
+        </section>
+      </div>`;
+    main().querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => { store.set("results-days", b.dataset.days); viewResultats().catch(() => toast("Impossible de charger les résultats.")); }));
+  }
+
   /* ---------- Studio : la voix tunisienne ---------- */
   // Une femme de l'équipe lit les phrases en darija, une à une, depuis son téléphone. Le son brut du micro (sans
   // traitement du navigateur) est ramené à 22 050 Hz mono et gardé dans le compte Cloudflare, jusqu'à l'export.
@@ -1774,7 +1821,7 @@
     try {
       if (view === "conversations" && arg) await viewConversation(decodeURIComponent(arg));
       else if (view === "entreprises" && arg && isAdmin()) await viewEntreprise(decodeURIComponent(arg));
-      else await ({ accueil: viewAccueil, conversations: viewConversations, commandes: viewCommandes, tester: viewTester, reglages: viewReglages,
+      else await ({ accueil: viewAccueil, conversations: viewConversations, commandes: viewCommandes, resultats: viewResultats, tester: viewTester, reglages: viewReglages,
                     ...(isAdmin() ? { demandes: viewDemandes, entreprises: viewEntreprises, brain: viewBrain, studio: () => viewStudio(arg && decodeURIComponent(arg)) } : { fiche: () => viewEntreprise(state.tenant, { self: true }) }) }[view] || viewAccueil)();
       main().querySelector("h1")?.setAttribute("tabindex", "-1");
     } catch (err) {
