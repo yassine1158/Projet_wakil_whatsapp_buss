@@ -2,6 +2,7 @@ import type { VoiceBridgeDO } from "./call/bridge-do";
 import type { CallDO } from "./call/call-do";
 import type { ConversationDO } from "./conversation-do";
 import type { InboxDO } from "./inbox-do";
+import type { StudioDO } from "./studio/studio-do";
 
 /** Bindings et variables du Worker (voir wrangler.jsonc et .dev.vars.example). */
 export interface Env {
@@ -11,6 +12,8 @@ export interface Env {
   CALLS: DurableObjectNamespace<CallDO>;
   /** Lien avec le serveur vocal qui décroche les appels WhatsApp (un seul Durable Object). */
   VOICE_BRIDGE: DurableObjectNamespace<VoiceBridgeDO>;
+  /** Studio d'enregistrement de la voix tunisienne (un seul Durable Object). */
+  STUDIO: DurableObjectNamespace<StudioDO>;
   /** Secret partagé avec le serveur vocal (appels WhatsApp). */
   BRIDGE_SECRET?: string;
   /** Mot de passe de l'administrateur de l'application (/app) ; signe aussi les sessions. */

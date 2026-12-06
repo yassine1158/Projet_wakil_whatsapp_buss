@@ -12,6 +12,7 @@ import { LEAD_STATUSES, ORDER_STATUSES, type LeadStatus, type OrderStatus } from
 import { INBOX_NAME, webConversation } from "./names";
 import { configTenantIds, invalidateTenants, listTenants, tenantById, whatsappTokenFor } from "./registry";
 import { handleSignup } from "./signup";
+import { handleStudio, studioExport } from "./studio/route";
 import { changeSubscription, startTrial, subscriptionView } from "./subscription";
 import { PLANS, type Env, type HostedNumber, type Plan, type Tenant } from "./types";
 
@@ -37,6 +38,8 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   const body = method === "POST" ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {};
 
   if (route[0] === "signup" && method === "POST") return handleSignup(request, env, url, body, Date.now());
+  // Le lien d'export du studio s'ouvre sans session : le notebook d'entraînement n'en a pas.
+  if (route[0] === "studio" && route[1] === "export" && route[2] && method === "GET") return studioExport(env, route[2]);
 
   if (route[0] === "login" && method === "POST") {
     if (env.CHAT_LIMITER) {
@@ -67,6 +70,8 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
   const tenant = await tenantById(env, role.kind === "tenant" ? role.tenantId : asked);
   const mine = (tenantId: string) => isAdmin || (role.kind === "tenant" && role.tenantId === tenantId);
   const adminOnly = () => json({ error: "forbidden" }, 403);
+
+  if (route[0] === "studio") return isAdmin ? handleStudio(request, env, url, route.slice(1)) : adminOnly();
 
   switch (`${method} ${route[0]}`) {
     case "GET me":

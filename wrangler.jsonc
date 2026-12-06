@@ -15,13 +15,16 @@
       // Appels en direct depuis le chat du site
       { "name": "CALLS", "class_name": "CallDO" },
       // Lien avec le serveur vocal (appels WhatsApp)
-      { "name": "VOICE_BRIDGE", "class_name": "VoiceBridgeDO" }
+      { "name": "VOICE_BRIDGE", "class_name": "VoiceBridgeDO" },
+      // Studio d'enregistrement de la voix tunisienne (les prises et leurs liens d'export)
+      { "name": "STUDIO", "class_name": "StudioDO" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ConversationDO", "InboxDO"] },
     { "tag": "v2", "new_sqlite_classes": ["CallDO"] },
-    { "tag": "v3", "new_sqlite_classes": ["VoiceBridgeDO"] }
+    { "tag": "v3", "new_sqlite_classes": ["VoiceBridgeDO"] },
+    { "tag": "v4", "new_sqlite_classes": ["StudioDO"] }
   ],
   // Le script du chat web (public/wakil-chat.js), servi tel quel
   "assets": { "directory": "./public" },

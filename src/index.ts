@@ -15,6 +15,7 @@ export { ConversationDO } from "./conversation-do";
 export { InboxDO } from "./inbox-do";
 export { CallDO } from "./call/call-do";
 export { VoiceBridgeDO } from "./call/bridge-do";
+export { StudioDO } from "./studio/studio-do";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
