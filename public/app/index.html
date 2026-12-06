@@ -1565,10 +1565,12 @@
       if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
         return toast("Ce navigateur ne peut pas enregistrer : ouvrez l'application dans Chrome ou Safari à jour.");
       }
+      // Le son se crée tout de suite, pendant le toucher : Safari (iPhone) le laisserait sinon en pause.
+      const ctx = new AudioContext();
+      ctx.resume().catch(() => {});
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-        const ctx = new AudioContext();
         await ctx.audioWorklet.addModule("/app/studio-worklet.js");
         const node = new AudioWorkletNode(ctx, "studio-recorder");
         node.port.onmessage = ({ data }) => onRecorder(data);
@@ -1580,6 +1582,7 @@
         s.mic = { stream, ctx, node, lock };
       } catch (err) {
         stream?.getTracks().forEach((t) => t.stop());
+        ctx.close().catch(() => {});
         return toast(err.name === "NotAllowedError" ? "Micro refusé : autorisez-le dans les réglages du navigateur, puis réessayez." : "Impossible d'ouvrir le micro.");
       }
       paintControls();
@@ -1613,6 +1616,8 @@
     }
 
     function startRecording() {
+      clearInterval(s.timer);
+      s.mic.ctx.resume().catch(() => {}); // un toucher : de quoi relancer le son si le téléphone l'a mis en pause
       discardTake();
       s.chunks = [];
       s.capturing = true;
