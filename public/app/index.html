@@ -266,6 +266,26 @@
            padding: 12px 18px; border-radius: 999px; font-weight: 700; box-shadow: 0 12px 30px -10px rgba(0,0,0,.5); max-width: calc(100vw - 32px); }
   @media (min-width: 900px) { .toast { bottom: 28px; } }
   .loading { color: var(--muted); padding: 30px 0; text-align: center; }
+  /* Studio */
+  .studio #st-text { width: 100%; font: 600 clamp(22px, 5.6vw, 30px)/1.6 system-ui, "Noto Naskh Arabic", "Segoe UI", sans-serif; text-align: right; padding: 14px 16px; }
+  .st-progress { font-size: 14px; }
+  .st-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-weight: 700; font-size: 14px; }
+  .st-kept { background: var(--ok-soft); color: var(--ok); }
+  .st-kept .i { width: 15px; height: 15px; }
+  .st-meter, .st-bar { height: 12px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+  .st-bar { height: 10px; margin-top: 10px; }
+  .st-meter span, .st-bar span { display: block; height: 100%; width: 0; }
+  .st-meter span { background: var(--muted); transition: width .08s linear; }
+  .st-meter span[data-zone="ok"] { background: var(--ok); }
+  .st-meter span[data-zone="max"] { background: var(--danger); }
+  .st-bar span { background: var(--indigo); }
+  .st-big { min-height: 56px; font-size: 17px; flex: 1 1 220px; }
+  .st-rec { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .st-warn { color: var(--danger); font-weight: 700; }
+  .st-good { color: var(--ok); font-weight: 700; }
+  .st-nav { justify-content: space-between; }
+  .studio details summary { cursor: pointer; font-weight: 700; }
+  .studio details ul { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 8px; }
 </style>
 </head>
 <body>
@@ -289,6 +309,7 @@
     <symbol id="i-building" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20"/><path d="M8 8h3M8 12h3M8 16h3" stroke-linecap="round"/></g></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></g></symbol>
   </defs>
 </svg>
 
@@ -402,6 +423,7 @@
     { id: "demandes", label: "Demandes", icon: "i-users", admin: true },
     { id: "entreprises", label: "Entreprises", icon: "i-building", admin: true },
     { id: "brain", label: "Wakil Brain", short: "Brain", icon: "i-spark", admin: true },
+    { id: "studio", label: "Studio", icon: "i-mic", admin: true },
   ];
   const navItems = () => NAV.filter((n) => (!n.admin || isAdmin()) && (!n.patron || !isAdmin()));
   const badgeFor = (id) => {
@@ -1402,6 +1424,340 @@
     }));
   }
 
+  /* ---------- Studio : la voix tunisienne ---------- */
+  // Une femme de l'équipe lit les phrases en darija, une à une, depuis son téléphone. Le son brut du micro (sans
+  // traitement du navigateur) est ramené à 22 050 Hz mono et gardé dans le compte Cloudflare, jusqu'à l'export.
+  let studioStop = null; // coupe le micro quand on quitte la page
+
+  async function viewStudio(asked) {
+    main().innerHTML = `<div class="view"><div class="head"><div><h1>Studio</h1></div></div><div class="loading">Chargement…</div></div>`;
+    const [{ phrases, takes }, audio] = await Promise.all([api("studio"), import("/app/studio-audio.js")]);
+    const kept = new Map(takes.map((t) => [t.id, t]));
+    const firstMissing = (from = 0) => {
+      for (let k = 0; k < phrases.length; k++) { const i = (from + k) % phrases.length; if (!kept.has(phrases[i].id)) return i; }
+      return Math.min(from, phrases.length - 1);
+    };
+    const askedIndex = phrases.findIndex((p) => p.id === asked);
+    // phase : ready, recording, processing (après « Arrêter »), review (écouter, refaire, garder), saving
+    const s = { index: askedIndex >= 0 ? askedIndex : firstMissing(), text: "", phase: "ready", mic: null, take: null, chunks: [], capturing: false, timer: null, startedAt: 0, player: null, keptUrl: null, shown: 0 };
+
+    main().innerHTML = `
+      <div class="view studio">
+        <div class="head"><div><h1>Studio</h1><p class="muted">La voix tunisienne de Wakil : lisez chaque phrase comme à un client, au téléphone.</p></div></div>
+        <section class="card" id="st-desk">
+          <div id="st-progress"></div>
+          <div id="st-phrase"></div>
+          <div class="st-meter" title="Niveau du micro"><span id="st-level"></span></div>
+          <p class="hint" id="st-status" role="status"></p>
+          <div class="actions" id="st-controls"></div>
+          <div class="actions st-nav"><button class="btn ghost small" type="button" id="st-prev">‹ Précédente</button><button class="btn ghost small" type="button" id="st-skip">Passer ›</button></div>
+        </section>
+        <details class="card">
+          <summary>Conseils pour de bonnes prises</summary>
+          <ul>
+            <li>Une pièce calme : fenêtres fermées, ni télévision ni ventilateur. Toujours la même pièce, au même endroit.</li>
+            <li>Le téléphone à une main de la bouche (20 cm), un peu sur le côté, toujours à la même distance.</li>
+            <li>Parlez comme à un client au téléphone : naturelle, aimable, ni trop vite ni trop lentement.</li>
+            <li>Appuyez sur « Enregistrer », attendez une seconde, lisez, attendez une seconde, puis « Arrêter ».</li>
+            <li>Le vumètre doit passer au vert quand vous parlez. Gris : rapprochez-vous. Rouge : éloignez-vous un peu.</li>
+            <li>Un mot raté ? Refaites. Vous avez dit la phrase autrement ? Corrigez le texte pour qu'il soit exactement ce que vous avez dit.</li>
+            <li>Une pause toutes les 20 minutes, et de l'eau. Mieux vaut 100 phrases bien dites par jour que 300 fatiguées.</li>
+          </ul>
+        </details>
+        <section class="card">
+          <h2>Exporter pour l'entraînement</h2>
+          <p class="muted" style="margin:0">Un lien d'une heure vers une archive (les prises et leur texte), à ouvrir dans le notebook qui fabrique la voix.</p>
+          <div class="actions"><button class="btn" type="button" id="st-export">Préparer le lien</button></div>
+          <div id="st-export-link"></div>
+        </section>
+        <section class="card danger-zone">
+          <h2>Supprimer les prises</h2>
+          <p class="muted" style="margin:0">Les prises servent seulement à fabriquer la voix de Wakil et restent dans votre compte Cloudflare. Vous pouvez les effacer à tout moment, définitivement.</p>
+          <div class="actions"><button class="btn danger" type="button" id="st-delete-all">Tout supprimer</button></div>
+        </section>
+      </div>`;
+    const $ = (id) => document.getElementById(id);
+
+    async function studioFetch(method, path, body) {
+      const res = await fetch("/api/" + path, { method, headers: { authorization: "Bearer " + state.token }, body });
+      if (res.status === 401) { logout(); throw new Error("unauthorized"); }
+      return res;
+    }
+    const takePath = (id) => `studio/takes/${encodeURIComponent(id)}`;
+
+    function paintProgress() {
+      const done = kept.size, total = phrases.length;
+      const voice = [...kept.values()].reduce((sum, t) => sum + t.seconds, 0);
+      $("st-progress").innerHTML = `
+        <div class="st-progress"><b>${done} / ${total}</b> enregistrées <span class="muted">· ${voice < 60 ? `${Math.round(voice)} s` : `${Math.round(voice / 60)} min`} de voix</span></div>
+        <div class="st-bar" role="progressbar" aria-label="Phrases enregistrées" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${((100 * done) / total).toFixed(1)}%"></span></div>
+        ${done === total ? `<p class="note">Toutes les phrases sont enregistrées. Bravo ! Préparez le lien d'export en bas de la page.</p>` : ""}`;
+    }
+
+    function showPhrase() {
+      const p = phrases[s.index], k = kept.get(p.id);
+      s.text = k ? k.text : p.text;
+      $("st-phrase").innerHTML = `
+        <div class="st-meta"><span>Phrase ${s.index + 1} / ${phrases.length}</span>${k ? `<span class="pill st-kept">${icon("i-check")} gardée</span>` : ""}</div>
+        <label class="sr" for="st-text">Texte à lire</label>
+        <textarea id="st-text" dir="rtl" lang="ar" rows="3" spellcheck="false">${esc(s.text)}</textarea>
+        <p class="hint" style="margin:0">Vous avez dit autre chose ? Corrigez le texte : il doit être exactement ce que vous avez dit.</p>`;
+      $("st-text").addEventListener("input", (e) => { s.text = e.target.value; });
+      history.replaceState(null, "", `#studio/${p.id}`);
+    }
+
+    function paintControls() {
+      const p = phrases[s.index], k = kept.get(p.id), take = s.take;
+      let controls, status = "", tone = "";
+      if (!s.mic) {
+        controls = `<button class="btn primary st-big" type="button" id="st-mic">${icon("i-mic")} Activer le micro</button>`;
+        status = "Le navigateur va demander l'accès au micro.";
+      } else if (s.phase === "recording") {
+        controls = `<button class="btn st-big st-rec" type="button" id="st-stop">■ Arrêter <span id="st-time">0:00</span></button>`;
+        status = "Enregistrement… lisez la phrase.";
+      } else if (s.phase === "processing") {
+        controls = `<button class="btn st-big" type="button" disabled>Préparation…</button>`;
+      } else if (take) {
+        const saving = s.phase === "saving";
+        controls = `<button class="btn primary st-big" type="button" id="st-keep" ${saving || !take.ok ? "disabled" : ""}>${saving ? "Envoi…" : "Garder et continuer"}</button>
+          <button class="btn" type="button" id="st-play">Écouter</button>
+          <button class="btn" type="button" id="st-redo" ${saving ? "disabled" : ""}>Refaire</button>`;
+        if (!take.ok) { status = take.seconds < 0.5 ? "Trop court : rien n'a été entendu. Refaites." : "Trop long : 30 secondes au plus. Refaites."; tone = "warn"; }
+        else if (take.level.clipped) { status = "Saturé : le son a dépassé le maximum. Éloignez un peu le téléphone et refaites."; tone = "warn"; }
+        else if (take.level.tooQuiet) { status = "Trop faible : rapprochez le téléphone (une main de distance) et parlez normalement."; tone = "warn"; }
+        else { status = `Bien : ${take.seconds.toFixed(1).replace(".", ",")} s. Écoutez-la si vous voulez, puis gardez-la.`; tone = "good"; }
+      } else {
+        controls = `<button class="btn primary st-big" type="button" id="st-record">● Enregistrer</button>
+          ${k ? `<button class="btn" type="button" id="st-play-kept">Écouter la prise gardée</button><button class="btn danger" type="button" id="st-delete">Supprimer la prise</button>` : ""}`;
+        status = k ? `Gardée (${k.seconds.toFixed(1).replace(".", ",")} s). Une nouvelle prise remplacera l'ancienne.` : "Appuyez, attendez une seconde, lisez la phrase, attendez une seconde, puis arrêtez.";
+      }
+      $("st-controls").innerHTML = controls;
+      $("st-status").textContent = status;
+      $("st-status").className = `hint${tone ? ` st-${tone}` : ""}`;
+      const busy = ["recording", "processing", "saving"].includes(s.phase);
+      $("st-prev").disabled = busy || s.index === 0;
+      $("st-skip").disabled = busy || s.index === phrases.length - 1;
+      $("st-text").readOnly = busy;
+    }
+
+    function play(url) {
+      s.player?.pause();
+      s.player = new Audio(url);
+      s.player.play().catch(() => toast("Lecture impossible."));
+    }
+
+    function discardTake() {
+      s.player?.pause();
+      if (s.take) URL.revokeObjectURL(s.take.url);
+      s.take = null;
+    }
+
+    function go(i) {
+      if (i < 0 || i >= phrases.length) return;
+      discardTake();
+      s.phase = "ready";
+      s.index = i;
+      showPhrase();
+      paintControls();
+    }
+
+    async function openMic() {
+      if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
+        return toast("Ce navigateur ne peut pas enregistrer : ouvrez l'application dans Chrome ou Safari à jour.");
+      }
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+        const ctx = new AudioContext();
+        await ctx.audioWorklet.addModule("/app/studio-worklet.js");
+        const node = new AudioWorkletNode(ctx, "studio-recorder");
+        node.port.onmessage = ({ data }) => onRecorder(data);
+        ctx.createMediaStreamSource(stream).connect(node);
+        node.connect(ctx.destination); // le processeur n'écrit rien : silence, mais le navigateur le fait tourner
+        await ctx.resume();
+        let lock = null;
+        try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+        s.mic = { stream, ctx, node, lock };
+      } catch (err) {
+        stream?.getTracks().forEach((t) => t.stop());
+        return toast(err.name === "NotAllowedError" ? "Micro refusé : autorisez-le dans les réglages du navigateur, puis réessayez." : "Impossible d'ouvrir le micro.");
+      }
+      paintControls();
+    }
+
+    function closeMic() {
+      clearInterval(s.timer);
+      discardTake();
+      if (s.keptUrl) URL.revokeObjectURL(s.keptUrl);
+      if (!s.mic) return;
+      s.mic.stream.getTracks().forEach((t) => t.stop());
+      s.mic.ctx.close().catch(() => {});
+      s.mic.lock?.release().catch(() => {});
+      s.mic = null;
+    }
+    studioStop = closeMic;
+
+    function onRecorder(data) {
+      if (data.type === "level") {
+        s.shown = Math.max(data.peak, s.shown * 0.8);
+        const db = s.shown > 0 ? 20 * Math.log10(s.shown) : -100;
+        const bar = $("st-level"); if (!bar) return;
+        bar.style.width = `${Math.max(0, Math.min(100, ((db + 60) / 60) * 100))}%`;
+        bar.dataset.zone = s.shown >= 0.99 ? "max" : s.shown < 0.063 ? "low" : "ok";
+      } else if (data.type === "chunk" && s.capturing) {
+        s.chunks.push(data.samples);
+      } else if (data.type === "done" && s.capturing) {
+        s.capturing = false;
+        finishTake();
+      }
+    }
+
+    function startRecording() {
+      discardTake();
+      s.chunks = [];
+      s.capturing = true;
+      s.phase = "recording";
+      s.startedAt = performance.now();
+      s.mic.node.port.postMessage("start");
+      s.timer = setInterval(() => {
+        const secs = (performance.now() - s.startedAt) / 1000;
+        const t = $("st-time"); if (t) t.textContent = `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
+        if (secs >= 29) stopRecording(); // le Worker refuse plus de 30 s
+      }, 250);
+      paintControls();
+    }
+
+    function stopRecording() {
+      if (s.phase !== "recording") return;
+      clearInterval(s.timer);
+      s.phase = "processing";
+      s.mic.node.port.postMessage("stop");
+      paintControls();
+    }
+
+    function finishTake() {
+      if (!s.mic) return;
+      const rate = s.mic.ctx.sampleRate;
+      const raw = new Float32Array(s.chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const c of s.chunks) { raw.set(c, at); at += c.length; }
+      s.chunks = [];
+      const edge = Math.min(Math.round(rate * 0.08), Math.floor(raw.length / 2)); // le doigt sur l'écran, au début et à la fin
+      const voice = raw.subarray(edge, raw.length - edge);
+      const samples = audio.trimSilence(audio.resample(voice, rate, audio.TARGET_RATE), audio.TARGET_RATE);
+      const seconds = samples.length / audio.TARGET_RATE;
+      const wav = audio.encodeWav(samples, audio.TARGET_RATE);
+      s.take = { wav, seconds, level: audio.checkLevel(voice), ok: seconds >= 0.5 && seconds <= 30, url: URL.createObjectURL(new Blob([wav], { type: "audio/wav" })) };
+      s.phase = "review";
+      paintControls();
+    }
+
+    async function keepTake() {
+      const p = phrases[s.index];
+      const text = s.text.replace(/\s+/g, " ").trim();
+      if (!text) return toast("Le texte est vide : écrivez ce que vous avez dit.");
+      s.phase = "saving";
+      paintControls();
+      try {
+        const res = await studioFetch("PUT", `${takePath(p.id)}?text=${encodeURIComponent(text)}`, new Blob([s.take.wav], { type: "audio/wav" }));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          s.phase = "review";
+          paintControls();
+          return toast(data.reason ? `Prise refusée : ${data.reason}.` : res.status === 413 ? "Prise trop longue : 30 secondes au plus." : "Prise refusée.");
+        }
+        kept.set(p.id, { id: p.id, text: data.text, seconds: data.seconds, at: data.at });
+        paintProgress();
+        go(firstMissing(s.index + 1));
+        toast("Prise gardée.");
+      } catch (err) {
+        if (err.message === "unauthorized") return;
+        s.phase = "review";
+        paintControls();
+        toast("Envoi impossible : vérifiez le réseau, puis gardez-la à nouveau.");
+      }
+    }
+
+    async function playKept() {
+      const id = phrases[s.index].id;
+      try {
+        const res = await studioFetch("GET", takePath(id));
+        if (!res.ok) throw new Error("not_found");
+        if (s.keptUrl) URL.revokeObjectURL(s.keptUrl);
+        s.keptUrl = URL.createObjectURL(await res.blob());
+        play(s.keptUrl);
+      } catch (err) {
+        if (err.message !== "unauthorized") toast("Lecture impossible : vérifiez le réseau.");
+      }
+    }
+
+    async function deleteKept() {
+      const id = phrases[s.index].id;
+      if (!confirm("Supprimer cette prise ?")) return;
+      try {
+        const res = await studioFetch("DELETE", takePath(id));
+        if (!res.ok && res.status !== 404) throw new Error("error");
+        kept.delete(id);
+        paintProgress();
+        go(s.index);
+        toast("Prise supprimée.");
+      } catch (err) {
+        if (err.message !== "unauthorized") toast("Suppression impossible.");
+      }
+    }
+
+    async function deleteAll() {
+      if (!kept.size) return toast("Aucune prise à supprimer.");
+      if (!confirm(`Supprimer les ${kept.size} prises ? C'est définitif.`)) return;
+      try {
+        const res = await studioFetch("DELETE", "studio/takes");
+        if (!res.ok) throw new Error("error");
+        kept.clear();
+        paintProgress();
+        go(0);
+        toast("Toutes les prises sont supprimées.");
+      } catch (err) {
+        if (err.message !== "unauthorized") toast("Suppression impossible.");
+      }
+    }
+
+    async function makeExport() {
+      try {
+        const { url, expires } = await api("studio/export", {});
+        $("st-export-link").innerHTML = `
+          <div class="copy"><code id="st-url">${esc(url)}</code><button class="btn small" type="button" id="st-copy">Copier</button></div>
+          <p class="hint">Valable jusqu'à ${time(expires)}. Dans le notebook : <code>wget -O voix.tar "LIEN"</code>, puis <code>tar -xf voix.tar</code>.</p>`;
+      } catch (err) {
+        if (err.message !== "unauthorized") toast("Lien impossible pour le moment.");
+      }
+    }
+
+    main().querySelector(".studio").addEventListener("click", async (e) => {
+      const id = e.target.closest("button")?.id;
+      if (id === "st-mic") openMic();
+      else if (id === "st-record") startRecording();
+      else if (id === "st-stop") stopRecording();
+      else if (id === "st-play") play(s.take.url);
+      else if (id === "st-redo") startRecording();
+      else if (id === "st-keep") keepTake();
+      else if (id === "st-play-kept") playKept();
+      else if (id === "st-delete") deleteKept();
+      else if (id === "st-prev") go(s.index - 1);
+      else if (id === "st-skip") go(s.index + 1);
+      else if (id === "st-export") makeExport();
+      else if (id === "st-delete-all") deleteAll();
+      else if (id === "st-copy") {
+        const code = $("st-url");
+        try { await navigator.clipboard.writeText(code.textContent); toast("Lien copié."); }
+        catch { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Lien sélectionné : copiez-le."); }
+      }
+    });
+
+    paintProgress();
+    showPhrase();
+    paintControls();
+  }
+
   /* ---------- Navigation ---------- */
   async function route() {
     if (!state.token) return renderLogin();
@@ -1409,11 +1765,12 @@
     paintNav();
     const [view, arg] = (location.hash.slice(1) || "accueil").split("/");
     stopRefresh();
+    if (studioStop) { studioStop(); studioStop = null; }
     try {
       if (view === "conversations" && arg) await viewConversation(decodeURIComponent(arg));
       else if (view === "entreprises" && arg && isAdmin()) await viewEntreprise(decodeURIComponent(arg));
       else await ({ accueil: viewAccueil, conversations: viewConversations, commandes: viewCommandes, tester: viewTester, reglages: viewReglages,
-                    ...(isAdmin() ? { demandes: viewDemandes, entreprises: viewEntreprises, brain: viewBrain } : { fiche: () => viewEntreprise(state.tenant, { self: true }) }) }[view] || viewAccueil)();
+                    ...(isAdmin() ? { demandes: viewDemandes, entreprises: viewEntreprises, brain: viewBrain, studio: () => viewStudio(arg && decodeURIComponent(arg)) } : { fiche: () => viewEntreprise(state.tenant, { self: true }) }) }[view] || viewAccueil)();
       main().querySelector("h1")?.setAttribute("tabindex", "-1");
     } catch (err) {
       if (err.message !== "unauthorized") main().innerHTML = `<div class="view"><div class="card empty"><b>Impossible de charger cette page.</b><span>Vérifiez votre connexion, puis réessayez.</span><button class="btn" type="button" onclick="location.reload()">Réessayer</button></div></div>`;
