@@ -199,6 +199,17 @@ serveur vocal ──(PCM 16 kHz, WebSocket /voice/ws)──► CallDO ──► 
 
 Le serveur vocal se teste seul : `cd voix && npm ci && npm test` (un faux WhatsApp et un faux Wakil s'échangent un vrai appel, son compris ; ffmpeg est nécessaire).
 
+## Le studio : enregistrer la voix tunisienne
+
+Pour que Wakil parle en darija au téléphone, il lui faut une voix tunisienne. On la fabrique nous-mêmes, gratuitement et sans service extérieur, à partir d'environ 1 000 phrases lues par une personne de l'équipe. Le studio sert à les enregistrer, depuis un téléphone.
+
+- **Où :** application → Studio (administrateur seulement ; sur téléphone, menu « Plus »). Rien à configurer : la mise en ligne crée le Durable Object du studio (migration `v4`).
+- **Comment :** une phrase à la fois. « Activer le micro » (une fois), puis « Enregistrer », lire, « Arrêter », « Écouter » si besoin, et « Garder et continuer ». Le vumètre et le message disent si la prise est trop faible ou saturée. Si la lectrice a dit la phrase autrement, elle corrige le texte avant de garder. Le studio reprend tout seul à la première phrase sans prise ; une nouvelle prise remplace l'ancienne.
+- **Le son :** brut (ni réduction de bruit ni gain automatique du navigateur), ramené à 22 050 Hz mono, PCM 16 bits, sans le silence du début et de la fin. De 0,5 à 30 secondes par prise.
+- **Où vont les prises :** dans le compte Cloudflare (Durable Object SQLite `StudioDO`), jamais dans git. On peut tout supprimer à tout moment, en bas de la page.
+- **Les phrases :** `src/studio/phrases.ts`, 1 012 phrases (accueil, produits, prix en dinars et millimes, livraison, villes, jours, mois, objections, commandes…), avec les nombres en toutes lettres, en darija. Leurs identifiants (`tn-0001`…) ne changent jamais : on n'ajoute qu'à la fin.
+- **L'export :** « Préparer le lien » donne un lien valable une heure, sans connexion, vers une archive TAR : `wavs/<id>.wav` et `metadata.csv` (`id|texte`, le format LJSpeech qu'attend l'entraînement de Piper). Dans le notebook : `wget -O voix.tar "LIEN"`, puis `tar -xf voix.tar`.
+
 ## Mise en ligne depuis GitHub (recommandé)
 
 Tout se règle dans GitHub ; Cloudflare fait tourner Wakil sans qu'on ait à y retourner.
