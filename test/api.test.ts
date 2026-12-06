@@ -43,6 +43,11 @@ function fakeInbox() {
       return true;
     },
     async overview() { return { newOrders: 1, waitingForTeam: 0, conversationsToday: 1, ordersThisWeek: 1, newLeads: 3 }; },
+    resultsAsked: [] as { tenant: string; from: number; to: number }[],
+    async results(tenant: string, from: number, to: number) {
+      this.resultsAsked.push({ tenant, from, to });
+      return { from, to, since: null, conversations: 0, wakilAlone: 0, handoffs: 0, teamTookOver: 0, orders: { count: 0, confirmed: 0 }, response: null };
+    },
     async listConversations(tenant: string) { return conversations.filter((c) => c.tenant === tenant); },
     async getConversation(key: string) { return conversations.find((c) => c.key === key) ?? null; },
     async listOrders(tenant: string) { return orders.filter((o) => o.tenant === tenant); },
@@ -134,6 +139,29 @@ describe("entreprises et connexions des patrons", () => {
     for (const path of ["companies", "leads", "diagnostic"]) expect((await call(path, undefined, patron)).status).toBe(403);
     expect((await call("companies/new", { ...quincaillerie, id: "autre" }, patron)).status).toBe(403);
     expect((await call("overview", undefined, patron)).data.newLeads).toBe(0);
+  });
+
+  it("les résultats : 7 jours par défaut, 30 sur demande, et un patron ne lit que les siens", async () => {
+    const admin = await login("admin", "admin-secret");
+    await call("companies/new", quincaillerie, admin);
+    await call("companies/quincaillerie/password", { password: "Clou-Marteau-77" }, admin);
+    const patron = await login("quincaillerie", "Clou-Marteau-77");
+    const DAY = 86_400_000;
+
+    const before = Date.now();
+    const week = await call("results?tenant=sicar", undefined, patron);
+    expect(week.status).toBe(200);
+    expect(week.data).toMatchObject({ conversations: 0, response: null });
+    const asked = inbox.resultsAsked.at(-1)!;
+    expect(asked.tenant).toBe("quincaillerie");
+    expect(asked.to).toBeGreaterThanOrEqual(before);
+    expect(asked.to - asked.from).toBe(7 * DAY);
+
+    await call("results?tenant=sicar&days=30", undefined, admin);
+    expect(inbox.resultsAsked.at(-1)).toMatchObject({ tenant: "sicar" });
+    expect(inbox.resultsAsked.at(-1)!.to - inbox.resultsAsked.at(-1)!.from).toBe(30 * DAY);
+    expect((await call("results?tenant=sicar&days=5000", undefined, admin)).status).toBe(400);
+    expect((await call("results?tenant=inconnue", undefined, admin)).status).toBe(404);
   });
 
   it("relie un numéro WhatsApp à la main, une seule entreprise par numéro", async () => {

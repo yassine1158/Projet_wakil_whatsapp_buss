@@ -454,7 +454,7 @@ describe("fil de conversation et boîte de réception", () => {
       { from: "wakil", text: "C'est noté.", at: NOW },
     ]);
     expect(updates).toEqual([
-      { meta: expect.objectContaining({ customerId: CLIENT }), lastText: "C'est noté.", lastFrom: "wakil", at: NOW, status: "wakil" },
+      { meta: expect.objectContaining({ customerId: CLIENT }), lastText: "C'est noté.", lastFrom: "wakil", at: NOW, status: "wakil", responseMs: 0 },
     ]);
     expect(orders.map((o) => o.channel)).toEqual(["whatsapp"]);
   });
@@ -695,6 +695,59 @@ describe("numéro gardé dans l'application WhatsApp Business (coexistence)", ()
     await processPending(deps(client, { tenant: coexist }));
     expect(whatsapp.sent.map((x) => [x.to, x.body])).toEqual([[CLIENT, "C'est noté."]]);
     expect(await storage.get<unknown[]>("orders")).toHaveLength(1);
+  });
+});
+
+describe("les faits pour la page Résultats", () => {
+  type Update = { responseMs?: number; handoff?: boolean };
+  const recorder = () => {
+    const updates: Update[] = [];
+    return { updates, inbox: { conversation: async (u: Update) => void updates.push(u), order: async () => {} } };
+  };
+  /** L'horloge du moteur : NOW au début du traitement, puis `later` (la réponse part). */
+  const clock = (later: number) => {
+    let calls = 0;
+    return () => (calls++ ? later : NOW);
+  };
+  const says = (text: string) => fakeClaude([{ stop_reason: "end_turn", content: [{ type: "text", text } as Anthropic.Beta.BetaContentBlock] }]);
+
+  it("le temps de réponse va du premier message du client à la première réponse partie", async () => {
+    await enqueueMessage(storage, "sicar", "PNID", msg("m1", { timestamp: NOW - 8000 }), NOW - 8000, 4000);
+    await enqueueMessage(storage, "sicar", "PNID", msg("m2", { text: "Vous êtes là ?", timestamp: NOW - 2000 }), NOW - 2000, 4000);
+    const { updates, inbox } = recorder();
+    await processPending(deps(says("Bonjour, oui !").client, { inbox, now: clock(NOW + 3000) }));
+    expect(updates).toEqual([expect.objectContaining({ responseMs: 11_000 })]);
+    expect(updates[0].handoff).toBeUndefined();
+  });
+
+  it("quand Wakil passe la main à un conseiller, il le dit à l'application", async () => {
+    await enqueueMessage(storage, "sicar", "PNID", msg("m1", { text: "Je veux parler au patron" }), NOW, 4000);
+    const { client } = fakeClaude([
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "request_human", input: { reason: "patron", summary: "s" } } as Anthropic.Beta.BetaContentBlock] },
+      { stop_reason: "end_turn", content: [{ type: "text", text: "Le patron vous rappelle." } as Anthropic.Beta.BetaContentBlock] },
+    ]);
+    const { updates, inbox } = recorder();
+    await processPending(deps(client, { inbox }));
+    expect(updates).toEqual([expect.objectContaining({ handoff: true, status: "equipe" })]);
+  });
+
+  it("pas de temps de réponse quand Wakil n'a pas vraiment répondu : panne, conseiller aux commandes, ou appel", async () => {
+    const { updates, inbox } = recorder();
+    await enqueueMessage(storage, "sicar", "PNID", msg("m1"), NOW, 4000);
+    await processPending(deps(fakeClaude([]).client, { inbox })); // l'API ne répond pas : message d'excuse
+    expect(whatsapp.sent.map((x) => x.body)).toEqual([TECHNICAL_ISSUE_REPLY, expect.any(String)]);
+
+    await storage.put("handoffUntil", NOW + 3_600_000);
+    await enqueueMessage(storage, "sicar", "PNID", msg("m2"), NOW, 4000);
+    await processPending(deps(fakeClaude([]).client, { inbox }));
+    await storage.delete("handoffUntil");
+
+    const callMeta = { channel: "whatsapp" as const, tenantId: "sicar", phoneNumberId: "PNID", customerId: CLIENT, customerPhone: CLIENT };
+    await addIncoming(storage, callMeta, msg("c1", { text: "[Appel vocal] Allô ?", rawType: "call" }));
+    await processPending(deps(says("Oui, je vous écoute.").client, { inbox, sink: { sendText: async () => {}, sendImage: async () => {} } }));
+
+    expect(updates).toHaveLength(3);
+    expect(updates.map((u) => u.responseMs)).toEqual([undefined, undefined, undefined]);
   });
 });
 

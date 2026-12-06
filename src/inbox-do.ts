@@ -6,6 +6,7 @@ export * from "./inbox-types";
 import type {
   BrainSampleRow,
   BrainStats,
+  ConversationFacts,
   ConversationRow,
   ConversationStatus,
   LeadRow,
@@ -13,6 +14,7 @@ import type {
   OrderRow,
   OrderStatus,
   Overview,
+  Results,
   StoredTenant,
   TenantSecrets,
 } from "./inbox-types";
@@ -46,6 +48,9 @@ export class InboxDO extends DurableObject<Env> {
         id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, at INTEGER NOT NULL, context TEXT NOT NULL,
         text TEXT NOT NULL, predicted TEXT NOT NULL, confidence REAL NOT NULL, teacher TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS brain_samples_by_tenant ON brain_samples (tenant, at);
+      CREATE TABLE IF NOT EXISTS events (
+        tenant TEXT NOT NULL, conversation_key TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, value REAL);
+      CREATE INDEX IF NOT EXISTS events_by_tenant ON events (tenant, at);
     `);
   }
 
@@ -102,7 +107,7 @@ export class InboxDO extends DurableObject<Env> {
     return this.sql.exec("UPDATE tenants SET wa_token = ?, wa_pin = ? WHERE id = ?", token, pin, id).rowsWritten > 0;
   }
 
-  async touchConversation(row: ConversationRow): Promise<void> {
+  async touchConversation(row: ConversationRow, facts: ConversationFacts = {}): Promise<void> {
     this.sql.exec(
       `INSERT INTO conversations (key, tenant, channel, customer_id, name, phone, last_text, last_from, last_at, status, test)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -111,10 +116,59 @@ export class InboxDO extends DurableObject<Env> {
       row.key, row.tenant, row.channel, row.customerId, row.name, row.phone,
       row.lastText.slice(0, 300), row.lastFrom, row.lastAt, row.status, row.test ? 1 : 0,
     );
+    // Les faits de la page Résultats (jamais pour les essais faits dans l'application).
+    if (row.test) return;
+    if (facts.responseMs !== undefined) this.addEvent(row.tenant, row.key, "reply", row.lastAt, facts.responseMs);
+    if (facts.handoff) this.addEvent(row.tenant, row.key, "handoff", row.lastAt);
+    if (row.lastFrom === "equipe") this.addEvent(row.tenant, row.key, "team", row.lastAt);
   }
 
-  async setConversationStatus(key: string, status: ConversationStatus): Promise<void> {
+  async setConversationStatus(key: string, status: ConversationStatus, at = Date.now()): Promise<void> {
     this.sql.exec("UPDATE conversations SET status = ? WHERE key = ?", status, key);
+    if (status !== "equipe") return;
+    const row = this.sql.exec("SELECT tenant, test FROM conversations WHERE key = ?", key).toArray()[0];
+    if (row && !row.test) this.addEvent(String(row.tenant), key, "team", at); // l'équipe met Wakil en pause
+  }
+
+  private addEvent(tenant: string, key: string, kind: "reply" | "handoff" | "team", at: number, value: number | null = null) {
+    this.sql.exec("INSERT INTO events (tenant, conversation_key, kind, at, value) VALUES (?, ?, ?, ?, ?)", tenant, key, kind, at, value);
+  }
+
+  /** Les chiffres de la page Résultats, de `from` (compris) à `to` (exclu). */
+  async results(tenant: string, from: number, to: number): Promise<Results> {
+    const kinds = new Map<string, Set<string>>();
+    const replies: number[] = [];
+    let handoffs = 0;
+    const events = this.sql.exec("SELECT conversation_key, kind, value FROM events WHERE tenant = ? AND at >= ? AND at < ?", tenant, from, to);
+    for (const e of events.toArray()) {
+      const key = String(e.conversation_key);
+      if (!kinds.has(key)) kinds.set(key, new Set());
+      kinds.get(key)!.add(String(e.kind));
+      if (e.kind === "reply") replies.push(Number(e.value));
+      if (e.kind === "handoff") handoffs++;
+    }
+    const all = [...kinds.values()];
+    const orders = this.sql
+      .exec(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(status IN ('confirmee', 'livree')), 0) AS confirmed FROM orders
+         WHERE tenant = ? AND created_at >= ? AND created_at < ? AND status != 'annulee'`,
+        tenant, from, to,
+      )
+      .one();
+    const first = this.sql.exec("SELECT MIN(at) AS at FROM events WHERE tenant = ?", tenant).one().at;
+    replies.sort((a, b) => a - b);
+    const rank = (p: number) => replies[Math.max(0, Math.ceil(p * replies.length) - 1)];
+    return {
+      from,
+      to,
+      since: first == null ? null : Number(first),
+      conversations: all.length,
+      wakilAlone: all.filter((k) => k.has("reply") && !k.has("handoff") && !k.has("team")).length,
+      handoffs,
+      teamTookOver: all.filter((k) => k.has("team")).length,
+      orders: { count: Number(orders.n), confirmed: Number(orders.confirmed) },
+      response: replies.length ? { count: replies.length, medianMs: rank(0.5), p90Ms: rank(0.9) } : null,
+    };
   }
 
   async listConversations(tenant: string, search = "", limit = 100): Promise<ConversationRow[]> {

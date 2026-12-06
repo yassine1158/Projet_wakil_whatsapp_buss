@@ -211,7 +211,7 @@ export class ConversationDO extends DurableObject<Env> {
 
   private reporter(tenant: Tenant): InboxReporter {
     return {
-      conversation: async ({ meta, lastText, lastFrom, at, status }) => {
+      conversation: async ({ meta, lastText, lastFrom, at, status, responseMs, handoff }) => {
         await this.inbox().touchConversation({
           key: conversationKey(meta),
           tenant: tenant.id,
@@ -224,7 +224,7 @@ export class ConversationDO extends DurableObject<Env> {
           lastAt: at,
           status,
           test: !!meta.test,
-        });
+        }, { responseMs, handoff });
       },
       order: async (order) => {
         const meta = await this.ctx.storage.get<ConversationMeta>("meta");

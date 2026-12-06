@@ -100,6 +100,14 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json(isAdmin ? overview : { ...overview, newLeads: 0 });
     }
 
+    case "GET results": {
+      if (!tenant) return json({ error: "unknown_tenant" }, 404);
+      const days = Number(url.searchParams.get("days") ?? 7);
+      if (!Number.isInteger(days) || days < 1 || days > 365) return json({ error: "bad_days" }, 400);
+      const to = Date.now();
+      return json(await inbox.results(tenant.id, to - days * 86_400_000, to));
+    }
+
     case "GET conversations": {
       if (route[1]) {
         const key = route[1];

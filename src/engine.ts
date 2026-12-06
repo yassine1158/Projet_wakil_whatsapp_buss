@@ -124,6 +124,10 @@ export interface InboxReporter {
     lastFrom: LogEntry["from"];
     at: number;
     status: "wakil" | "equipe";
+    /** Pour la page Résultats : du premier message du client à la première réponse partie (vraie réponse de Wakil). */
+    responseMs?: number;
+    /** Pour la page Résultats : Wakil vient de passer la main à un conseiller. */
+    handoff?: boolean;
   }): Promise<void>;
   order(order: Order): Promise<void>;
   /** Mode ombre de Wakil Brain : sa prédiction et ce que Claude a fait. */
@@ -218,9 +222,16 @@ export async function processPending(deps: EngineDeps): Promise<void> {
   };
   const now = deps.now();
   const sent: LogEntry[] = [];
+  // Pour la page Résultats : quand la première réponse est partie, si Wakil a vraiment répondu, s'il a passé la main.
+  let firstReplyAt: number | undefined;
+  let answered = false;
+  let handedOff = false;
   const reply = (text: string) => {
     sent.push({ from: "wakil", text, at: now });
-    return sink.sendText(text).catch((e) => log("Envoi au client échoué", e));
+    return sink.sendText(text).then(
+      () => void (firstReplyAt ??= deps.now()),
+      (e) => log("Envoi au client échoué", e),
+    );
   };
   const history = (await storage.get<MessageParam[]>("history")) ?? [];
   const notifyOwner = (text: string) =>
@@ -254,8 +265,15 @@ export async function processPending(deps: EngineDeps): Promise<void> {
     if (!deps.inbox) return;
     const last = sent.at(-1) ?? received.at(-1)!;
     const paused = now < ((await storage.get<number>("handoffUntil")) ?? 0);
+    // Une phrase d'appel n'est pas un message : son délai (une seconde ou deux) fausserait celui des messages.
+    const waitedSince = Math.min(...received.map((r) => r.at));
+    const responseMs = answered && !inCall && firstReplyAt !== undefined ? Math.max(0, firstReplyAt - waitedSince) : undefined;
     await deps.inbox
-      .conversation({ meta, lastText: last.text, lastFrom: last.from, at: now, status: paused ? "equipe" : "wakil" })
+      .conversation({
+        meta, lastText: last.text, lastFrom: last.from, at: now, status: paused ? "equipe" : "wakil",
+        ...(responseMs !== undefined && { responseMs }),
+        ...(handedOff && { handoff: true }),
+      })
       .catch((e) => log("Mise à jour de la boîte de réception échouée", e));
   };
 
@@ -344,6 +362,7 @@ export async function processPending(deps: EngineDeps): Promise<void> {
         `🙋 Un client demande un conseiller\nClient : ${who(meta)}${isWeb ? " · via le site web" : ""}\nMotif : ${reason}\nRésumé : ${summary}${contactLine(meta)}${resume}`,
       );
       if (businessWa) links.push({ label: "Écrire à l'équipe sur WhatsApp", url: waLink(businessWa, `Bonjour ${tenant.businessName}, je viens de votre site web : ${summary}`) });
+      handedOff = true;
       return true;
     },
   };
@@ -368,6 +387,7 @@ export async function processPending(deps: EngineDeps): Promise<void> {
   }
 
   for (const text of result.replies.length ? result.replies : [TECHNICAL_ISSUE_REPLY]) await reply(text);
+  answered = result.replies.length > 0;
   // Le texte part d'abord (références, quantités) ; la version vocale suit.
   const voice = tenant.voiceReplies ?? "after-voice";
   const speakNow = voice === "always" || (voice === "after-voice" && pending.some((m) => m.kind === "audio"));
